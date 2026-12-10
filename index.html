@@ -15,23 +15,27 @@
   h1 { font-size:1.3rem; margin:0; letter-spacing:.04em; }
   .top { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px; margin-bottom:12px; }
-  button { font:inherit; color:var(--text); background:#22345a; border:1px solid var(--line); border-radius:14px; padding:12px 16px; touch-action:manipulation; }
+  button, select, input[type=number] { font:inherit; color:var(--text); background:#22345a; border:1px solid var(--line); border-radius:12px; padding:10px 12px; touch-action:manipulation; }
+  select, input[type=number] { background:#0e1830; min-width:0; }
   button:active { transform:scale(.97); }
-  button:disabled { opacity:.4; }
+  button:disabled, select:disabled, input:disabled { opacity:.4; }
   #connect { background:var(--blue); border-color:var(--blue); font-weight:600; }
   #connect.on { background:#22345a; border-color:var(--line); }
   #status { color:var(--muted); font-size:.9rem; margin:0 0 10px; min-height:1.3em; }
   #status.err { color:var(--danger); } #status.ok { color:var(--accent); }
   .big { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
-  .big button { height:96px; font-size:1.25rem; font-weight:700; }
-  #bStand { background:#1f6f63; } #bSit { background:#2f4f9a; } #bJump { background:#9a4a2f; }
+  .big button { height:78px; font-size:1.15rem; font-weight:700; padding:6px; }
+  #bStand { background:#1f6f63; } #bSit { background:#2f4f9a; } #bLay { background:#5a3f8f; } #bDog { background:#8a5a1f; } #bLazy { background:#2f7f8f; }
+  #bWag { background:#3a3f55; } #bWag.on { background:var(--accent); color:#06231e; border-color:var(--accent); }
   .read { display:flex; justify-content:space-between; align-items:flex-end; }
   .dist { font-size:3rem; font-weight:700; line-height:1; font-variant-numeric:tabular-nums; }
   .dist small { font-size:1rem; color:var(--muted); font-weight:400; }
   .pill { display:inline-block; padding:4px 12px; border-radius:99px; background:#22345a; border:1px solid var(--line); text-transform:uppercase; letter-spacing:.06em; font-size:.85rem; }
-  .pill.stand { background:#1f6f63; } .pill.sit { background:#2f4f9a; } .pill.jump { background:#9a4a2f; } .pill.cal { background:#8a6d1a; }
+  .pill.stand { background:#1f6f63; } .pill.sit { background:#2f4f9a; } .pill.lay { background:#5a3f8f; } .pill.dog { background:#8a5a1f; } .pill.lazy { background:#2f7f8f; } .pill.cal { background:#8a6d1a; }
   .bar { height:8px; background:#0e1830; border-radius:6px; margin-top:12px; overflow:hidden; position:relative; }
   .bar i { display:block; height:100%; background:var(--accent); width:0; transition:width .15s; }
+  .sub { display:flex; justify-content:space-between; gap:8px; margin-top:10px; font-size:.9rem; color:var(--muted); flex-wrap:wrap; }
+  .sub b { color:var(--text); font-weight:600; }
   .row { display:flex; justify-content:space-between; align-items:center; gap:10px; }
   .switch { position:relative; width:64px; height:36px; flex:none; }
   .switch input { opacity:0; width:100%; height:100%; margin:0; position:absolute; z-index:2; }
@@ -44,11 +48,26 @@
   .trim label { display:flex; justify-content:space-between; font-size:.95rem; }
   .trim b { font-variant-numeric:tabular-nums; }
   input[type=range] { width:100%; height:36px; accent-color:var(--accent); }
-  .btns { display:flex; gap:10px; } .btns button { flex:1; }
-  #save { background:#1f6f63; }
+  .btns { display:flex; gap:10px; flex-wrap:wrap; } .btns button { flex:1; }
+  #save { background:#1f6f63; } .green { background:#1f6f63; } .red { background:#7a2a36; }
   #warn { display:none; background:#3a1c24; border-color:var(--danger); }
   #warn.show { display:block; }
   .tiny { color:var(--muted); font-size:.78rem; margin-top:6px; }
+  .rule { border-top:1px solid var(--line); padding:10px 0; }
+  .rule:first-of-type { border-top:0; }
+  .rule .hd { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .rule .t { font-size:.95rem; } .rule .t b { color:var(--accent); } .rule .t i { font-style:normal; color:var(--muted); display:block; font-size:.85rem; }
+  .rule.run { background:rgba(62,224,197,.12); border-radius:10px; padding-left:8px; padding-right:8px; }
+  .rule .act { display:flex; gap:6px; flex:none; } .rule .act button { padding:8px 10px; font-size:.85rem; }
+  .form { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; margin:8px 0; }
+  .form label { font-size:.75rem; color:var(--muted); display:block; margin-bottom:2px; }
+  .form select { width:100%; }
+  .step { display:grid; grid-template-columns:1fr 90px 40px; gap:6px; margin:6px 0; align-items:center; }
+  .step input { width:100%; } .step button { padding:8px 0; }
+  .stepper { display:flex; align-items:center; gap:8px; }
+  .stepper b { min-width:3.2em; text-align:center; font-size:1.2rem; font-variant-numeric:tabular-nums; }
+  .stepper button { width:48px; padding:8px 0; font-size:1.2rem; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
 </style>
 </head>
 <body>
@@ -69,19 +88,63 @@
     <div><span id="state" class="pill">--</span></div>
   </div>
   <div class="bar"><i id="barfill"></i></div>
+  <div class="sub">
+    <span>Last gesture: <b id="gest">none</b></span>
+    <span>Combo: <b id="comboRun">idle</b></span>
+  </div>
 </div>
 
 <div class="big">
   <button id="bStand" data-cmd="stand" disabled>Stand</button>
   <button id="bSit" data-cmd="sit" disabled>Sit</button>
-  <button id="bJump" data-cmd="jump" disabled style="display:none">Jump</button>
+  <button id="bLay" data-cmd="lay" disabled>Lay</button>
+  <button id="bDog" data-cmd="dog" disabled>Dog</button>
+  <button id="bLazy" data-cmd="lazy" disabled>Lazy</button>
+  <button id="bWag" disabled>Wag</button>
 </div>
 
 <div class="card" style="margin-top:12px">
   <div class="row">
-    <div><b>Auto</b><div class="tiny">Hand sensor drives the poses. Buttons above override it for 8 s.</div></div>
+    <div><b>Auto</b><div class="tiny">Hand gestures (waves / hold) run your combos. Any button here cancels a running combo.</div></div>
     <label class="switch"><input type="checkbox" id="auto" disabled><span></span></label>
   </div>
+</div>
+
+<div class="card">
+  <h2>Combos</h2>
+  <div class="tiny" style="margin:0 0 8px">A <b>wave</b> = hand dips closer than ~30 cm and back out. A gesture ends 1.2 s after the last wave. <b>Hold</b> = hand kept steady 1.5 s with no waves. Zone = closest band: near &lt;15, mid 15–30, far 30–60 cm.</div>
+  <div id="rules"><div class="tiny">Connect to load rules.</div></div>
+  <div class="btns" style="margin-top:10px">
+    <button id="rRefresh" disabled>Refresh</button>
+    <button id="rSave" class="green" disabled>Save combos</button>
+    <button id="rReset" class="red" disabled>Defaults</button>
+  </div>
+
+  <h2 style="margin-top:16px" id="edTitle">Add / edit a rule</h2>
+  <div class="form">
+    <div><label>Slot</label><select id="eSlot"></select></div>
+    <div><label>Zone</label><select id="eZone"><option>any</option><option>near</option><option>mid</option><option>far</option></select></div>
+    <div><label>Waves</label><select id="eWaves"><option value="1">1 wave</option><option value="2">2 waves</option><option value="3">3 waves</option><option value="4">4 waves</option><option value="5">5 waves</option><option value="hold">hold</option></select></div>
+  </div>
+  <div id="eSteps"></div>
+  <div class="btns" style="margin-top:8px">
+    <button id="eAdd" disabled>+ Step</button>
+    <button id="eSet" class="green" disabled>Set rule</button>
+    <button id="eTest" disabled>Run</button>
+  </div>
+  <div class="tiny">Pose steps: ms = pause after the move finishes. Wag step: ms = how long it wags. Up to 6 steps. "Set rule" stores it live; "Save combos" keeps it after power-off.</div>
+</div>
+
+<div class="card">
+  <h2>Pose angles</h2>
+  <div class="grid2">
+    <div><div class="tiny" style="margin:0 0 4px">In (legs toward body)</div><div class="stepper"><button data-d="in" data-s="-5" disabled>−</button><b id="vIn">--</b><button data-d="in" data-s="5" disabled>+</button></div></div>
+    <div><div class="tiny" style="margin:0 0 4px">Out (legs away)</div><div class="stepper"><button data-d="out" data-s="-5" disabled>−</button><b id="vOut">--</b><button data-d="out" data-s="5" disabled>+</button></div></div>
+    <div><div class="tiny" style="margin:0 0 4px">Wag swing ±</div><div class="stepper"><button data-d="wagamp" data-s="-2" disabled>−</button><b id="vWag">--</b><button data-d="wagamp" data-s="2" disabled>+</button></div></div>
+    <div><div class="tiny" style="margin:0 0 4px">Front legs</div><button id="flip" disabled>Flip direction</button></div>
+  </div>
+  <div class="btns" style="margin-top:12px"><button id="saveAll" class="green" disabled>Save angles &amp; settings</button></div>
+  <div class="tiny">In/out apply live to the current pose (5–75°). If the front legs swing the wrong way for "in"/"out", tap Flip direction.</div>
 </div>
 
 <div class="card">
@@ -94,36 +157,44 @@
     <button id="center" disabled>Hold center</button>
     <button id="save" disabled>Save trims</button>
   </div>
-  <div class="tiny">Sliders move ±15° around the saved center. "Hold center" parks every leg at its trim so you can check it is straight; tap Stand to leave.</div>
+  <div class="tiny">Sliders move ±15° around the saved center. "Hold center" parks every leg at its trim so you can check it is straight; tap Stand to leave. Save trims also saves angles and combos.</div>
 </div>
 
 <script>
 const SERVICE_UUID = "c0b07000-5f1e-4c3a-9a6d-2b7e8f10a001";
 const CMD_UUID     = "c0b07001-5f1e-4c3a-9a6d-2b7e8f10a001";
 const NOTIFY_UUID  = "c0b07002-5f1e-4c3a-9a6d-2b7e8f10a001";
-const RANGE = 15;
+const RANGE = 15, MAX_RULES = 8, MAX_STEPS = 6;
+const ACTS = ["stand","sit","lay","dog","lazy","wag"];
 
 const $ = id => document.getElementById(id);
 let device = null, cmdChar = null, notifyChar = null, connected = false;
 let savedCenter = null;          // from "C," packets
 let sliderTimer = [null,null,null,null];
 let busy = Promise.resolve();    // serialize GATT writes
+let wagOn = false, comboRunning = 0;
+let rules = new Array(MAX_RULES).fill(null);   // {zone, waves, steps:[{act,ms}]}
+let partial = {};                              // rule number -> chunk array
+let editSteps = [{act:"sit", ms:600}];
 const enc = new TextEncoder(), dec = new TextDecoder();
 
 function setStatus(t, cls) { const s = $("status"); s.textContent = t; s.className = cls || ""; }
 function enable(on) {
-  document.querySelectorAll("button[data-cmd], #auto, #save, #center, input[type=range]").forEach(e => e.disabled = !on);
+  document.querySelectorAll("button[data-cmd], button[data-d], #bWag, #auto, #save, #saveAll, #flip, #center, #rRefresh, #rSave, #rReset, #eAdd, #eSet, #eTest, input[type=range]").forEach(e => e.disabled = !on);
 }
 
 function send(text) {
   busy = busy.then(async () => {
     if (!cmdChar) return;
+    const data = enc.encode(text);
     try {
-      if (cmdChar.writeValueWithoutResponse) await cmdChar.writeValueWithoutResponse(enc.encode(text));
-      else await cmdChar.writeValue(enc.encode(text));
+      // short commands go without response; long ones (combo set ...) use a with-response (long) write
+      if (data.length <= 20 && cmdChar.writeValueWithoutResponse) await cmdChar.writeValueWithoutResponse(data);
+      else await cmdChar.writeValue(data);
     } catch (e) {
-      try { await cmdChar.writeValue(enc.encode(text)); } catch (e2) { setStatus("Send failed: " + e2.message, "err"); }
+      try { await cmdChar.writeValue(data); } catch (e2) { setStatus("Send failed: " + e2.message, "err"); }
     }
+    await new Promise(r => setTimeout(r, 25));
   });
   return busy;
 }
@@ -138,6 +209,94 @@ function setSliders(trims) {
   }
 }
 
+// ------------------------------------------------------------ combos UI
+function stepsText(steps) { return steps.map(s => s.act + (s.ms !== undefined ? ":" + s.ms : "")).join(" → "); }
+function zoneLabel(z) { return z === "any" ? "any distance" : z; }
+function wavesLabel(w) { return w === "hold" ? "hold" : (w + (w === "1" ? " wave" : " waves")); }
+
+function parseRule(text) {
+  const a = text.split(",");
+  const zone = a[0], waves = a[1];
+  const steps = a.slice(2).map(s => { const [act, ms] = s.split(":"); return { act, ms: parseInt(ms, 10) }; });
+  return { zone, waves, steps };
+}
+
+function renderRules() {
+  const box = $("rules");
+  box.innerHTML = "";
+  let any = false;
+  for (let i = 0; i < MAX_RULES; i++) {
+    const r = rules[i];
+    const d = document.createElement("div");
+    d.className = "rule" + (comboRunning === i + 1 ? " run" : "");
+    if (!r) {
+      d.innerHTML = '<div class="hd"><div class="t"><b>' + (i + 1) + '.</b> <span style="color:var(--muted)">empty</span></div><div class="act"><button data-add="' + i + '">Add</button></div></div>';
+    } else {
+      any = true;
+      d.innerHTML = '<div class="hd"><div class="t"><b>' + (i + 1) + '.</b> ' + zoneLabel(r.zone) + ' · ' + wavesLabel(r.waves) + '<i>' + stepsText(r.steps) + '</i></div>' +
+        '<div class="act"><button data-run="' + i + '">Run</button><button data-edit="' + i + '">Edit</button><button data-del="' + i + '">✕</button></div></div>';
+    }
+    box.appendChild(d);
+  }
+  box.querySelectorAll("button").forEach(b => {
+    b.disabled = !connected;
+    const g = k => b.dataset[k];
+    b.onclick = () => {
+      if (g("run") !== undefined) send("combo run " + (+g("run") + 1));
+      else if (g("del") !== undefined) { const n = +g("del"); rules[n] = null; renderRules(); send("combo del " + (n + 1)); }
+      else if (g("edit") !== undefined) loadEditor(+g("edit"));
+      else if (g("add") !== undefined) { clearEditor(+g("add")); }
+    };
+  });
+}
+
+function fillSlots() {
+  const s = $("eSlot");
+  for (let i = 1; i <= MAX_RULES; i++) { const o = document.createElement("option"); o.value = i; o.textContent = i; s.appendChild(o); }
+}
+
+function renderEditor() {
+  const box = $("eSteps");
+  box.innerHTML = "";
+  editSteps.forEach((st, i) => {
+    const d = document.createElement("div");
+    d.className = "step";
+    const sel = document.createElement("select");
+    ACTS.forEach(a => { const o = document.createElement("option"); o.value = a; o.textContent = a; if (a === st.act) o.selected = true; sel.appendChild(o); });
+    sel.onchange = () => { st.act = sel.value; st.ms = st.act === "wag" ? 2000 : 600; renderEditor(); };
+    const ms = document.createElement("input");
+    ms.type = "number"; ms.inputMode = "numeric"; ms.min = 0; ms.max = 20000; ms.step = 100; ms.value = st.ms;
+    ms.onchange = () => { st.ms = Math.max(0, Math.min(20000, parseInt(ms.value, 10) || 0)); ms.value = st.ms; };
+    const rm = document.createElement("button");
+    rm.textContent = "✕";
+    rm.onclick = () => { editSteps.splice(i, 1); renderEditor(); };
+    d.append(sel, ms, rm);
+    box.appendChild(d);
+  });
+  $("eAdd").disabled = !connected || editSteps.length >= MAX_STEPS;
+}
+
+function loadEditor(i) {
+  const r = rules[i];
+  $("eSlot").value = i + 1;
+  $("eZone").value = r.zone; $("eWaves").value = r.waves;
+  editSteps = r.steps.map(s => ({ act: s.act, ms: s.ms }));
+  renderEditor();
+  $("edTitle").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+function clearEditor(i) {
+  $("eSlot").value = i + 1; $("eZone").value = "any"; $("eWaves").value = "1";
+  editSteps = [{ act: "sit", ms: 600 }];
+  renderEditor();
+  $("edTitle").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+function editorCmd() {
+  if (!editSteps.length) { setStatus("Add at least one step", "err"); return null; }
+  const steps = editSteps.map(s => s.act + ":" + s.ms).join(",");
+  return "combo set " + $("eSlot").value + " " + $("eZone").value + " " + $("eWaves").value + " " + steps;
+}
+
+// ------------------------------------------------------------ notifications
 let lastTrims = null;
 function onNotify(ev) {
   const msg = dec.decode(ev.target.value);
@@ -147,7 +306,32 @@ function onNotify(ev) {
     const pill = $("state"); pill.textContent = st; pill.className = "pill " + st;
     $("dist").textContent = d >= 400 ? "--" : d;
     $("barfill").style.width = Math.max(0, Math.min(100, 100 - d * 100 / 80)) + "%";
-    $("auto").checked = p[3] === "A";
+    if (document.activeElement !== $("auto")) $("auto").checked = p[3] === "A";
+    wagOn = p[4] === "1"; $("bWag").classList.toggle("on", wagOn);
+    const c = parseInt(p[5], 10) || 0;
+    if (c !== comboRunning) { comboRunning = c; renderRules(); }
+    $("comboRun").textContent = c ? "rule " + c : "idle";
+  } else if (p[0] === "G") {
+    $("gest").textContent = p[1] + " · " + (p[2] === "hold" ? "hold" : p[2] + (p[2] === "1" ? " wave" : " waves"));
+  } else if (p[0] === "R") {
+    if (p[1] === "E") {
+      rules = new Array(MAX_RULES).fill(null);
+      for (const n in partial) {
+        const o = partial[n];
+        if (o.parts.filter(x => x !== undefined).length === o.total) { try { rules[n - 1] = parseRule(o.parts.join("")); } catch (e) {} }
+      }
+      partial = {};
+      renderRules();
+    } else {
+      const n = +p[1], kt = p[2].split("/"), k = +kt[0], total = +kt[1];
+      const chunk = p.slice(3).join(",");
+      if (!partial[n]) partial[n] = { total, parts: new Array(total) };
+      partial[n].parts[k] = chunk;
+    }
+  } else if (p[0] === "D") {
+    $("vIn").textContent = p[1] + "°"; $("vOut").textContent = p[2] + "°"; $("vWag").textContent = p[3] + "°";
+    $("flip").textContent = p[4] === "1" ? "Flipped (tap to undo)" : "Flip direction";
+    angles = { in: +p[1], out: +p[2], wagamp: +p[3] };
   } else if (p[0] === "C") {
     savedCenter = p.slice(1, 5).map(Number);
     setSliders(lastTrims || savedCenter);
@@ -158,6 +342,7 @@ function onNotify(ev) {
     setStatus(p.slice(1).join(","), "ok");
   }
 }
+let angles = { in: 60, out: 60, wagamp: 12 };
 
 async function connect() {
   if (!navigator.bluetooth) { $("warn").classList.add("show"); setStatus("Web Bluetooth unavailable", "err"); return; }
@@ -177,9 +362,10 @@ async function connect() {
     await notifyChar.startNotifications();
     connected = true;
     $("connect").textContent = "Disconnect"; $("connect").classList.add("on");
-    enable(true);
+    enable(true); renderRules(); renderEditor();
     setStatus("Connected to " + (device.name || "COBOT"), "ok");
     send("get");
+    send("combo list");
   } catch (e) {
     if (e && e.name === "NotFoundError") setStatus("No COBOT chosen / found. Is it powered and not connected to another phone?", "err");
     else if (e && e.name === "SecurityError") setStatus("Needs HTTPS or localhost (not a file:// page).", "err");
@@ -189,17 +375,34 @@ async function connect() {
 
 function onDisconnected() {
   connected = false; cmdChar = null; notifyChar = null;
-  enable(false);
+  enable(false); renderRules(); renderEditor();
   $("connect").textContent = "Connect"; $("connect").classList.remove("on");
   $("state").textContent = "--"; $("state").className = "pill"; $("dist").textContent = "--"; $("barfill").style.width = "0";
+  $("bWag").classList.remove("on");
   setStatus("Disconnected. Tap Connect to reconnect.", "err");
 }
 
 $("connect").onclick = () => { if (connected) device.gatt.disconnect(); else connect(); };
 document.querySelectorAll("button[data-cmd]").forEach(b => b.onclick = () => send(b.dataset.cmd));
+$("bWag").onclick = () => send(wagOn ? "wag off" : "wag on");
 $("auto").onchange = e => send("auto " + (e.target.checked ? 1 : 0));
 $("center").onclick = () => send("center");
 $("save").onclick = () => { send("save"); };
+$("saveAll").onclick = () => { send("save"); };
+$("flip").onclick = () => send("flip");
+document.querySelectorAll("button[data-d]").forEach(b => b.onclick = () => {
+  const k = b.dataset.d, lim = k === "wagamp" ? [2, 30] : [5, 75];
+  const v = Math.max(lim[0], Math.min(lim[1], angles[k] + (+b.dataset.s)));
+  angles[k] = v;
+  $(k === "in" ? "vIn" : k === "out" ? "vOut" : "vWag").textContent = v + "°";
+  send(k + " " + v);
+});
+$("rRefresh").onclick = () => { partial = {}; send("combo list"); };
+$("rSave").onclick = () => send("combo save");
+$("rReset").onclick = () => { if (confirm("Reset all combos to the defaults?")) { send("combo reset"); send("combo list"); } };
+$("eAdd").onclick = () => { if (editSteps.length < MAX_STEPS) { editSteps.push({ act: "stand", ms: 600 }); renderEditor(); } };
+$("eSet").onclick = () => { const c = editorCmd(); if (c) { send(c); send("combo list"); } };
+$("eTest").onclick = () => { const c = editorCmd(); if (c) { send(c); send("combo run " + $("eSlot").value); send("combo list"); } };
 document.querySelectorAll("input[type=range]").forEach(s => s.oninput = () => {
   const i = +s.dataset.i;
   $("v" + i).textContent = s.value + "° (" + (s.value - savedCenter[i] >= 0 ? "+" : "") + (s.value - savedCenter[i]) + ")";
@@ -207,6 +410,7 @@ document.querySelectorAll("input[type=range]").forEach(s => s.oninput = () => {
   sliderTimer[i] = setTimeout(() => send("trim " + i + " " + s.value), 60);
 });
 
+fillSlots(); renderRules(); renderEditor();
 if (!navigator.bluetooth) { $("warn").classList.add("show"); setStatus("Web Bluetooth unavailable in this browser", "err"); }
 enable(false);
 </script>
