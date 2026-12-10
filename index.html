@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1220">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>COBOT Remote</title>
+<style>
+  :root { --bg:#0b1220; --card:#17233a; --line:#2a3b5c; --text:#e8eefc; --muted:#9aa8c3; --accent:#3ee0c5; --blue:#5b8cff; --danger:#ff5d6c; --warn:#ffc857; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; background:radial-gradient(1000px 500px at 10% -10%, #1a2a4a 0%, var(--bg) 55%) fixed; color:var(--text);
+    font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+  body { padding:calc(14px + env(safe-area-inset-top)) 14px calc(24px + env(safe-area-inset-bottom)); max-width:520px; margin:0 auto; }
+  h1 { font-size:1.3rem; margin:0; letter-spacing:.04em; }
+  .top { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px; margin-bottom:12px; }
+  button { font:inherit; color:var(--text); background:#22345a; border:1px solid var(--line); border-radius:14px; padding:12px 16px; touch-action:manipulation; }
+  button:active { transform:scale(.97); }
+  button:disabled { opacity:.4; }
+  #connect { background:var(--blue); border-color:var(--blue); font-weight:600; }
+  #connect.on { background:#22345a; border-color:var(--line); }
+  #status { color:var(--muted); font-size:.9rem; margin:0 0 10px; min-height:1.3em; }
+  #status.err { color:var(--danger); } #status.ok { color:var(--accent); }
+  .big { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+  .big button { height:96px; font-size:1.25rem; font-weight:700; }
+  #bStand { background:#1f6f63; } #bSit { background:#2f4f9a; } #bJump { background:#9a4a2f; }
+  .read { display:flex; justify-content:space-between; align-items:flex-end; }
+  .dist { font-size:3rem; font-weight:700; line-height:1; font-variant-numeric:tabular-nums; }
+  .dist small { font-size:1rem; color:var(--muted); font-weight:400; }
+  .pill { display:inline-block; padding:4px 12px; border-radius:99px; background:#22345a; border:1px solid var(--line); text-transform:uppercase; letter-spacing:.06em; font-size:.85rem; }
+  .pill.stand { background:#1f6f63; } .pill.sit { background:#2f4f9a; } .pill.jump { background:#9a4a2f; } .pill.cal { background:#8a6d1a; }
+  .bar { height:8px; background:#0e1830; border-radius:6px; margin-top:12px; overflow:hidden; position:relative; }
+  .bar i { display:block; height:100%; background:var(--accent); width:0; transition:width .15s; }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+  .switch { position:relative; width:64px; height:36px; flex:none; }
+  .switch input { opacity:0; width:100%; height:100%; margin:0; position:absolute; z-index:2; }
+  .switch span { position:absolute; inset:0; background:#0e1830; border:1px solid var(--line); border-radius:99px; transition:.2s; }
+  .switch span::after { content:""; position:absolute; top:3px; left:3px; width:28px; height:28px; border-radius:50%; background:var(--muted); transition:.2s; }
+  .switch input:checked + span { background:var(--accent); }
+  .switch input:checked + span::after { transform:translateX(28px); background:#06231e; }
+  h2 { font-size:1rem; margin:0 0 8px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.06em; }
+  .trim { margin:10px 0; }
+  .trim label { display:flex; justify-content:space-between; font-size:.95rem; }
+  .trim b { font-variant-numeric:tabular-nums; }
+  input[type=range] { width:100%; height:36px; accent-color:var(--accent); }
+  .btns { display:flex; gap:10px; } .btns button { flex:1; }
+  #save { background:#1f6f63; }
+  #warn { display:none; background:#3a1c24; border-color:var(--danger); }
+  #warn.show { display:block; }
+  .tiny { color:var(--muted); font-size:.78rem; margin-top:6px; }
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>COBOT</h1>
+  <button id="connect">Connect</button>
+</div>
+<p id="status">Not connected</p>
+
+<div class="card" id="warn">
+  <b>Web Bluetooth isn't available in this browser.</b>
+  <div class="tiny" style="font-size:.9rem">On iPhone, open this page in the <b>Bluefy</b> browser (Safari and Chrome on iOS don't support Web Bluetooth). On Android or a computer use Chrome. The page must be served over HTTPS or http://localhost, not opened as a file.</div>
+</div>
+
+<div class="card">
+  <div class="read">
+    <div><div class="dist"><span id="dist">--</span> <small>cm</small></div></div>
+    <div><span id="state" class="pill">--</span></div>
+  </div>
+  <div class="bar"><i id="barfill"></i></div>
+</div>
+
+<div class="big">
+  <button id="bStand" data-cmd="stand" disabled>Stand</button>
+  <button id="bSit" data-cmd="sit" disabled>Sit</button>
+  <button id="bJump" data-cmd="jump" disabled style="display:none">Jump</button>
+</div>
+
+<div class="card" style="margin-top:12px">
+  <div class="row">
+    <div><b>Auto</b><div class="tiny">Hand sensor drives the poses. Buttons above override it for 8 s.</div></div>
+    <label class="switch"><input type="checkbox" id="auto" disabled><span></span></label>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Leg trims</h2>
+  <div class="trim"><label>Front left <b id="v0">--</b></label><input type="range" id="s0" data-i="0" disabled></div>
+  <div class="trim"><label>Front right <b id="v1">--</b></label><input type="range" id="s1" data-i="1" disabled></div>
+  <div class="trim"><label>Back left <b id="v2">--</b></label><input type="range" id="s2" data-i="2" disabled></div>
+  <div class="trim"><label>Back right <b id="v3">--</b></label><input type="range" id="s3" data-i="3" disabled></div>
+  <div class="btns" style="margin-top:12px">
+    <button id="center" disabled>Hold center</button>
+    <button id="save" disabled>Save trims</button>
+  </div>
+  <div class="tiny">Sliders move ±15° around the saved center. "Hold center" parks every leg at its trim so you can check it is straight; tap Stand to leave.</div>
+</div>
+
+<script>
+const SERVICE_UUID = "c0b07000-5f1e-4c3a-9a6d-2b7e8f10a001";
+const CMD_UUID     = "c0b07001-5f1e-4c3a-9a6d-2b7e8f10a001";
+const NOTIFY_UUID  = "c0b07002-5f1e-4c3a-9a6d-2b7e8f10a001";
+const RANGE = 15;
+
+const $ = id => document.getElementById(id);
+let device = null, cmdChar = null, notifyChar = null, connected = false;
+let savedCenter = null;          // from "C," packets
+let sliderTimer = [null,null,null,null];
+let busy = Promise.resolve();    // serialize GATT writes
+const enc = new TextEncoder(), dec = new TextDecoder();
+
+function setStatus(t, cls) { const s = $("status"); s.textContent = t; s.className = cls || ""; }
+function enable(on) {
+  document.querySelectorAll("button[data-cmd], #auto, #save, #center, input[type=range]").forEach(e => e.disabled = !on);
+}
+
+function send(text) {
+  busy = busy.then(async () => {
+    if (!cmdChar) return;
+    try {
+      if (cmdChar.writeValueWithoutResponse) await cmdChar.writeValueWithoutResponse(enc.encode(text));
+      else await cmdChar.writeValue(enc.encode(text));
+    } catch (e) {
+      try { await cmdChar.writeValue(enc.encode(text)); } catch (e2) { setStatus("Send failed: " + e2.message, "err"); }
+    }
+  });
+  return busy;
+}
+
+function setSliders(trims) {
+  if (!savedCenter) return;
+  for (let i = 0; i < 4; i++) {
+    const s = $("s" + i);
+    s.min = savedCenter[i] - RANGE; s.max = savedCenter[i] + RANGE; s.step = 1;
+    if (document.activeElement !== s) s.value = trims ? trims[i] : savedCenter[i];
+    $("v" + i).textContent = s.value + "° (" + (s.value - savedCenter[i] >= 0 ? "+" : "") + (s.value - savedCenter[i]) + ")";
+  }
+}
+
+let lastTrims = null;
+function onNotify(ev) {
+  const msg = dec.decode(ev.target.value);
+  const p = msg.split(",");
+  if (p[0] === "S") {
+    const st = p[1], d = parseInt(p[2], 10);
+    const pill = $("state"); pill.textContent = st; pill.className = "pill " + st;
+    $("dist").textContent = d >= 400 ? "--" : d;
+    $("barfill").style.width = Math.max(0, Math.min(100, 100 - d * 100 / 80)) + "%";
+    $("auto").checked = p[3] === "A";
+  } else if (p[0] === "C") {
+    savedCenter = p.slice(1, 5).map(Number);
+    setSliders(lastTrims || savedCenter);
+  } else if (p[0] === "T") {
+    lastTrims = p.slice(1, 5).map(Number);
+    setSliders(lastTrims);
+  } else if (p[0] === "M") {
+    setStatus(p.slice(1).join(","), "ok");
+  }
+}
+
+async function connect() {
+  if (!navigator.bluetooth) { $("warn").classList.add("show"); setStatus("Web Bluetooth unavailable", "err"); return; }
+  try {
+    setStatus("Choose COBOT in the Bluetooth prompt…");
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [SERVICE_UUID] }, { namePrefix: "COBOT" }],
+      optionalServices: [SERVICE_UUID]
+    });
+    device.addEventListener("gattserverdisconnected", onDisconnected);
+    setStatus("Connecting…");
+    const server = await device.gatt.connect();
+    const svc = await server.getPrimaryService(SERVICE_UUID);
+    cmdChar = await svc.getCharacteristic(CMD_UUID);
+    notifyChar = await svc.getCharacteristic(NOTIFY_UUID);
+    notifyChar.addEventListener("characteristicvaluechanged", onNotify);
+    await notifyChar.startNotifications();
+    connected = true;
+    $("connect").textContent = "Disconnect"; $("connect").classList.add("on");
+    enable(true);
+    setStatus("Connected to " + (device.name || "COBOT"), "ok");
+    send("get");
+  } catch (e) {
+    if (e && e.name === "NotFoundError") setStatus("No COBOT chosen / found. Is it powered and not connected to another phone?", "err");
+    else if (e && e.name === "SecurityError") setStatus("Needs HTTPS or localhost (not a file:// page).", "err");
+    else setStatus("Connect failed: " + (e && e.message ? e.message : e), "err");
+  }
+}
+
+function onDisconnected() {
+  connected = false; cmdChar = null; notifyChar = null;
+  enable(false);
+  $("connect").textContent = "Connect"; $("connect").classList.remove("on");
+  $("state").textContent = "--"; $("state").className = "pill"; $("dist").textContent = "--"; $("barfill").style.width = "0";
+  setStatus("Disconnected. Tap Connect to reconnect.", "err");
+}
+
+$("connect").onclick = () => { if (connected) device.gatt.disconnect(); else connect(); };
+document.querySelectorAll("button[data-cmd]").forEach(b => b.onclick = () => send(b.dataset.cmd));
+$("auto").onchange = e => send("auto " + (e.target.checked ? 1 : 0));
+$("center").onclick = () => send("center");
+$("save").onclick = () => { send("save"); };
+document.querySelectorAll("input[type=range]").forEach(s => s.oninput = () => {
+  const i = +s.dataset.i;
+  $("v" + i).textContent = s.value + "° (" + (s.value - savedCenter[i] >= 0 ? "+" : "") + (s.value - savedCenter[i]) + ")";
+  clearTimeout(sliderTimer[i]);
+  sliderTimer[i] = setTimeout(() => send("trim " + i + " " + s.value), 60);
+});
+
+if (!navigator.bluetooth) { $("warn").classList.add("show"); setStatus("Web Bluetooth unavailable in this browser", "err"); }
+enable(false);
+</script>
+</body>
+</html>
