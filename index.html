@@ -24,6 +24,7 @@
   #status { color:var(--muted); font-size:.9rem; margin:0 0 10px; min-height:1.3em; }
   #status.err { color:var(--danger); } #status.ok { color:var(--accent); }
   .big { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+  .big button.custom { background:#4a3f6b; }
   .big button { height:78px; font-size:1.15rem; font-weight:700; padding:6px; }
   #bStand { background:#1f6f63; } #bSit { background:#2f4f9a; } #bLay { background:#5a3f8f; } #bDog { background:#8a5a1f; } #bLazy { background:#2f7f8f; }
   #bWag { background:#3a3f55; } #bWag.on { background:var(--accent); color:#06231e; border-color:var(--accent); }
@@ -115,6 +116,7 @@
   <button id="bLazy" data-cmd="lazy" disabled>Lazy</button>
   <button id="bWag" disabled>Wag</button>
 </div>
+<div class="big" id="customBtns" style="margin-top:10px;display:none"></div>
 
 <div class="card" style="margin-top:12px">
   <div class="row">
@@ -150,9 +152,16 @@
 
 <div class="card">
   <h2>Pose editor</h2>
-  <div class="tiny" style="margin:0 0 8px">Each pose is a sequence of up to 4 steps. Angles: <b>+</b> = out (away from the body: front legs forward, back legs back), <b>−</b> = in (under the body), 0 = your trimmed zero. Untick "move" to leave that leg where it is. Pause = wait after the move finishes.</div>
+  <div class="tiny" style="margin:0 0 8px">Each pose is a sequence of up to 8 steps, and can repeat (loop). Use "+ New pose" to add your own pose or movement. Angles: <b>+</b> = out (away from the body: front legs forward, back legs back), <b>−</b> = in (under the body), 0 = your trimmed zero. Untick "move" to leave that leg where it is. Pause = wait after the move finishes.</div>
   <label class="tiny" style="display:block;margin:0 0 2px">Pose</label>
   <select id="pePose"><option>stand</option><option>sit</option><option>lay</option><option>dog</option><option>lazy</option></select>
+  <div class="btns" style="margin-top:8px">
+    <button id="peNew" disabled>+ New pose</button>
+    <button id="peDup" disabled>Duplicate</button>
+    <button id="peRename" disabled>Rename</button>
+    <button id="peDelete" class="red" disabled>Delete</button>
+  </div>
+  <div class="pause" style="margin-top:10px"><span>Loop (repeat steps)</span><input type="number" id="peLoop" inputmode="numeric" min="1" max="20" step="1" value="1"></div>
   <div id="peSteps"><div class="tiny">Connect to load poses.</div></div>
   <div class="btns" style="margin-top:8px">
     <button id="peAdd" disabled>+ Step</button>
@@ -197,7 +206,7 @@ const SERVICE_UUID = "c0b07000-5f1e-4c3a-9a6d-2b7e8f10a001";
 const CMD_UUID     = "c0b07001-5f1e-4c3a-9a6d-2b7e8f10a001";
 const NOTIFY_UUID  = "c0b07002-5f1e-4c3a-9a6d-2b7e8f10a001";
 const RANGE = 15, MAX_RULES = 8, MAX_STEPS = 6;
-const ACTS = ["stand","sit","lay","dog","lazy","wag"];
+let ACTS = ["stand","sit","lay","dog","lazy","wag"];   // built-ins + custom pose names + wag
 
 const $ = id => document.getElementById(id);
 let device = null, cmdChar = null, notifyChar = null, connected = false;
@@ -212,7 +221,7 @@ const enc = new TextEncoder(), dec = new TextDecoder();
 
 function setStatus(t, cls) { const s = $("status"); s.textContent = t; s.className = cls || ""; }
 function enable(on) {
-  document.querySelectorAll("button[data-cmd], button[data-d], #bWag, #peAdd, #peSend, #peTest, #peReload, #peSave, #peReset, #auto, #save, #saveAll, #flip, #center, #rRefresh, #rSave, #rReset, #eAdd, #eSet, #eTest, input[type=range]").forEach(e => e.disabled = !on);
+  document.querySelectorAll("button[data-cmd], button[data-d], #bWag, #peAdd, #peSend, #peTest, #peReload, #peSave, #peReset, #peNew, #peDup, #peRename, #peDelete, #peLoop, #customBtns button, #auto, #save, #saveAll, #flip, #center, #rRefresh, #rSave, #rReset, #eAdd, #eSet, #eTest, input[type=range]").forEach(e => e.disabled = !on);
 }
 
 function send(text) {
@@ -330,10 +339,13 @@ function editorCmd() {
 
 
 // ------------------------------------------------------------ pose editor
-const POSES = ["stand", "sit", "lay", "dog", "lazy"];
+const BUILTIN = ["stand", "sit", "lay", "dog", "lazy"];
+let POSES = BUILTIN.slice();          // names in robot index order (built-ins first, then customs)
+let poseIdx = {};                    // name -> robot index
+let poseLoop = {};                   // name -> loop count
 const LEGN = ["FL", "FR", "BL", "BR"];
-const MAX_PSTEPS = 4;
-let peLoaded = [null, null, null, null, null];   // from robot
+const MAX_PSTEPS = 8, MAX_CUSTOM = 8;
+let peLoaded = [null, null, null, null, null];   // from robot, by robot index (steps arrays)
 let ppartial = {};
 let peEdit = [];                                 // [{legs:[{move,ang}x4], pause}]
 let peSel = 0, peDirty = false;
@@ -348,7 +360,8 @@ function parseProg(text) {
 function cloneSteps(st) { return st.map(s => ({ legs: s.legs.map(l => ({ move: l.move, ang: l.ang })), pause: s.pause })); }
 
 function peLoadSel(force) {
-  peSel = POSES.indexOf($("pePose").value);
+  peSel = poseIdx[$("pePose").value];
+  if (peSel === undefined) { peSel = 0; $("pePose").value = POSES[0]; }
   if (peDirty && !force) { renderPoseEd(); return; }
   const src = peLoaded[peSel];
   peEdit = src ? cloneSteps(src) : [];
@@ -401,11 +414,40 @@ function renderPoseEd() {
     if (peDirty) { const e = document.createElement("div"); e.className = "tiny"; e.style.color = "var(--warn)"; e.textContent = "Unsent changes."; box.appendChild(e); }
   }
   $("peAdd").disabled = !connected || peEdit.length >= MAX_PSTEPS;
+  const nm = $("pePose").value;
+  if (document.activeElement !== $("peLoop")) $("peLoop").value = poseLoop[nm] || 1;
+  const custom = !BUILTIN.includes(nm);
+  $("peRename").disabled = !connected || !custom;
+  $("peDelete").disabled = !connected || !custom;
+}
+
+// rebuild pose dropdown, custom buttons and combo step choices from the names the robot reported
+function rebuildPoseUI() {
+  const sel = $("pePose"), cur = sel.value;
+  sel.innerHTML = "";
+  POSES.forEach(n => { const o = document.createElement("option"); o.value = n; o.textContent = BUILTIN.includes(n) ? n : n + " (custom)"; sel.appendChild(o); });
+  sel.value = POSES.includes(cur) ? cur : POSES[0];
+  ACTS = POSES.concat(["wag"]);
+  const cb = $("customBtns");
+  cb.innerHTML = "";
+  const customs = POSES.filter(n => !BUILTIN.includes(n));
+  cb.style.display = customs.length ? "grid" : "none";
+  customs.forEach(n => { const b = document.createElement("button"); b.className = "custom"; b.textContent = n; b.disabled = !connected; b.onclick = () => send(n); cb.appendChild(b); });
+  renderEditor();
+}
+
+function askName(msg, def) {
+  let n = prompt(msg, def || "");
+  if (n === null) return null;
+  n = n.trim().toLowerCase();
+  if (!/^[a-z][a-z0-9]{0,9}$/.test(n)) { setStatus("Name: 1-10 letters/digits, start with a letter", "err"); return null; }
+  if (POSES.includes(n) || ["wag","legs","pose","combo","auto","get","save","reset","jump","cal"].includes(n)) { setStatus("That name is taken or reserved", "err"); return null; }
+  return n;
 }
 
 // send the edited program: write each step, then delete any leftover old steps
 function peSendProg() {
-  const name = POSES[peSel];
+  const name = poseIdx[$("pePose").value] !== undefined ? $("pePose").value : POSES[0];
   const oldN = peLoaded[peSel] ? peLoaded[peSel].length : MAX_PSTEPS;
   peEdit.forEach((st, k) => {
     send("pose set " + name + " " + (k + 1) + " " + st.legs.map(l => l.move ? l.ang : "_").join(" ") + " " + st.pause);
@@ -422,7 +464,9 @@ function onNotify(ev) {
   const msg = dec.decode(ev.target.value);
   const p = msg.split(",");
   if (p[0] === "S") {
-    const st = p[1], d = parseInt(p[2], 10);
+    let st = p[1];
+    if (st[0] === "#") { const i = +st.slice(1); st = Object.keys(poseIdx).find(n => poseIdx[n] === i) || "custom"; }
+    const d = parseInt(p[2], 10);
     const pill = $("state"); pill.textContent = st; pill.className = "pill " + st;
     $("dist").textContent = d >= 400 ? "--" : d;
     $("barfill").style.width = Math.max(0, Math.min(100, 100 - d * 100 / 80)) + "%";
@@ -450,11 +494,20 @@ function onNotify(ev) {
     }
   } else if (p[0] === "P") {
     if (p[1] === "E") {
+      const loaded = [], names = [], idx = {}, loops = {};
       for (const k in ppartial) {
         const o = ppartial[k];
-        if (o.parts.filter(x => x !== undefined).length === o.total) peLoaded[+k] = parseProg(o.parts.join(""));
+        if (o.parts.filter(x => x !== undefined).length === o.total) {
+          const txt = o.parts.join("");
+          const bar = txt.split("|");
+          if (bar.length >= 3) { names.push(bar[0]); idx[bar[0]] = +k; loops[bar[0]] = parseInt(bar[1], 10) || 1; loaded[+k] = parseProg(bar.slice(2).join("|")); }
+        }
       }
       ppartial = {};
+      if (names.length) {
+        peLoaded = loaded; POSES = names; poseIdx = idx; poseLoop = loops;
+        rebuildPoseUI();
+      }
       peLoadSel(true);
     } else {
       const n = +p[1], kt = p[2].split("/"), k = +kt[0], total = +kt[1];
@@ -532,13 +585,49 @@ document.querySelectorAll("button[data-d]").forEach(b => b.onclick = () => {
   $("vWag").textContent = v + "°";
   send(k + " " + v);
 });
-$("pePose").onchange = () => { if (peDirty && !confirm("Discard unsent changes to this pose?")) { $("pePose").value = POSES[peSel]; return; } peDirty = false; peLoadSel(true); };
+$("pePose").onchange = () => { if (peDirty && !confirm("Discard unsent changes to this pose?")) { $("pePose").value = Object.keys(poseIdx).find(n => poseIdx[n] === peSel) || POSES[0]; return; } peDirty = false; peLoadSel(true); };
+$("peNew").onclick = () => {
+  if (POSES.length - BUILTIN.length >= MAX_CUSTOM) { setStatus("All 8 custom pose slots are used", "err"); return; }
+  const n = askName("Name for the new pose (letters/digits, max 10):");
+  if (!n) return;
+  send("pose new " + n); send("pose list");
+  setTimeout(() => { $("pePose").value = n; peDirty = false; peLoadSel(true); }, 1500);
+};
+$("peDup").onclick = () => {
+  if (POSES.length - BUILTIN.length >= MAX_CUSTOM) { setStatus("All 8 custom pose slots are used", "err"); return; }
+  const from = $("pePose").value;
+  const n = askName("Name for the copy of " + from + ":", (from + "2").slice(0, 10));
+  if (!n) return;
+  if (peDirty) peSendProg();
+  send("pose copy " + from + " " + n); send("pose list");
+};
+$("peRename").onclick = () => {
+  const from = $("pePose").value;
+  if (BUILTIN.includes(from)) return;
+  const n = askName("New name for " + from + ":", from);
+  if (!n) return;
+  send("pose rename " + from + " " + n); send("pose list"); send("combo list");
+};
+$("peDelete").onclick = () => {
+  const from = $("pePose").value;
+  if (BUILTIN.includes(from)) return;
+  if (!confirm("Delete pose " + from + "? Combo steps that use it will be skipped.")) return;
+  peDirty = false;
+  send("pose rm " + from); send("pose list"); send("combo list");
+};
+$("peLoop").onchange = () => {
+  const v = Math.max(1, Math.min(20, parseInt($("peLoop").value, 10) || 1));
+  $("peLoop").value = v;
+  const nm = $("pePose").value;
+  poseLoop[nm] = v;
+  send("pose loop " + nm + " " + v);
+};
 $("peAdd").onclick = () => { if (peEdit.length < MAX_PSTEPS) { peEdit.push({ legs: [0, 1, 2, 3].map(() => ({ move: true, ang: 0 })), pause: 0 }); peDirty = true; renderPoseEd(); } };
 $("peSend").onclick = () => peSendProg();
-$("peTest").onclick = () => { peSendProg(); send("pose run " + POSES[peSel]); };
+$("peTest").onclick = () => { peSendProg(); send("pose run " + $("pePose").value); };
 $("peReload").onclick = () => { peDirty = false; ppartial = {}; send("pose list"); };
 $("peSave").onclick = () => { if (peDirty) peSendProg(); send("pose save"); };
-$("peReset").onclick = () => { if (confirm("Reset all poses to the defaults?")) { peDirty = false; send("pose reset"); send("pose list"); } };
+$("peReset").onclick = () => { if (confirm("Reset the 5 built-in poses to defaults? Custom poses are kept.")) { peDirty = false; send("pose reset"); send("pose list"); } };
 $("rRefresh").onclick = () => { partial = {}; send("combo list"); };
 $("rSave").onclick = () => send("combo save");
 $("rReset").onclick = () => { if (confirm("Reset all combos to the defaults?")) { send("combo reset"); send("combo list"); } };
