@@ -68,6 +68,19 @@
   .stepper b { min-width:3.2em; text-align:center; font-size:1.2rem; font-variant-numeric:tabular-nums; }
   .stepper button { width:48px; padding:8px 0; font-size:1.2rem; }
   .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .pstep { border:1px solid var(--line); border-radius:12px; padding:10px; margin:10px 0; background:#12203a; }
+  .pstep .hd { display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:6px; }
+  .pstep .hd b { color:var(--accent); }
+  .pstep .hd .act { display:flex; gap:6px; } .pstep .hd .act button { padding:6px 10px; font-size:.85rem; }
+  .leg { display:grid; grid-template-columns:34px 1fr 44px 64px; gap:8px; align-items:center; margin:4px 0; }
+  .leg .nm { font-weight:600; font-size:.9rem; }
+  .leg .val { text-align:right; font-variant-numeric:tabular-nums; font-size:.9rem; }
+  .leg label.mv { font-size:.75rem; color:var(--muted); display:flex; align-items:center; gap:4px; }
+  .leg input[type=checkbox] { width:20px; height:20px; accent-color:var(--accent); margin:0; }
+  .leg.off input[type=range] { opacity:.3; } .leg.off .val { color:var(--muted); }
+  .pause { display:flex; align-items:center; gap:8px; margin-top:6px; font-size:.85rem; color:var(--muted); }
+  .pause input { width:90px; }
+  select#pePose { width:100%; }
 </style>
 </head>
 <body>
@@ -136,15 +149,34 @@
 </div>
 
 <div class="card">
-  <h2>Pose angles</h2>
+  <h2>Pose editor</h2>
+  <div class="tiny" style="margin:0 0 8px">Each pose is a sequence of up to 4 steps. Angles: <b>+</b> = out (away from the body: front legs forward, back legs back), <b>−</b> = in (under the body), 0 = your trimmed zero. Untick "move" to leave that leg where it is. Pause = wait after the move finishes.</div>
+  <label class="tiny" style="display:block;margin:0 0 2px">Pose</label>
+  <select id="pePose"><option>stand</option><option>sit</option><option>lay</option><option>dog</option><option>lazy</option></select>
+  <div id="peSteps"><div class="tiny">Connect to load poses.</div></div>
+  <div class="btns" style="margin-top:8px">
+    <button id="peAdd" disabled>+ Step</button>
+    <button id="peSend" class="green" disabled>Send pose to robot</button>
+  </div>
+  <div class="btns" style="margin-top:8px">
+    <button id="peTest" disabled>Test pose</button>
+    <button id="peReload" disabled>Reload from robot</button>
+  </div>
+  <div class="btns" style="margin-top:8px">
+    <button id="peSave" class="green" disabled>Save poses</button>
+    <button id="peReset" class="red" disabled>Reset to defaults</button>
+  </div>
+  <div class="tiny">Edits stay on the phone until you tap "Send pose to robot". "Preview step" moves the legs to that step right away (legs that aren't moved keep their current angle). "Save poses" keeps everything after power-off. Combos use poses by name, so edited poses apply to combos automatically.</div>
+</div>
+
+<div class="card">
+  <h2>Wag &amp; front legs</h2>
   <div class="grid2">
-    <div><div class="tiny" style="margin:0 0 4px">In (legs toward body)</div><div class="stepper"><button data-d="in" data-s="-5" disabled>−</button><b id="vIn">--</b><button data-d="in" data-s="5" disabled>+</button></div></div>
-    <div><div class="tiny" style="margin:0 0 4px">Out (legs away)</div><div class="stepper"><button data-d="out" data-s="-5" disabled>−</button><b id="vOut">--</b><button data-d="out" data-s="5" disabled>+</button></div></div>
     <div><div class="tiny" style="margin:0 0 4px">Wag swing ±</div><div class="stepper"><button data-d="wagamp" data-s="-2" disabled>−</button><b id="vWag">--</b><button data-d="wagamp" data-s="2" disabled>+</button></div></div>
     <div><div class="tiny" style="margin:0 0 4px">Front legs</div><button id="flip" disabled>Flip direction</button></div>
   </div>
-  <div class="btns" style="margin-top:12px"><button id="saveAll" class="green" disabled>Save angles &amp; settings</button></div>
-  <div class="tiny">In/out apply live to the current pose (5–75°). If the front legs swing the wrong way for "in"/"out", tap Flip direction.</div>
+  <div class="tiny">If the front legs swing the wrong way for + / − in the pose editor, tap Flip direction, then Save.</div>
+  <div class="btns" style="margin-top:12px"><button id="saveAll" class="green" disabled>Save settings</button></div>
 </div>
 
 <div class="card">
@@ -180,7 +212,7 @@ const enc = new TextEncoder(), dec = new TextDecoder();
 
 function setStatus(t, cls) { const s = $("status"); s.textContent = t; s.className = cls || ""; }
 function enable(on) {
-  document.querySelectorAll("button[data-cmd], button[data-d], #bWag, #auto, #save, #saveAll, #flip, #center, #rRefresh, #rSave, #rReset, #eAdd, #eSet, #eTest, input[type=range]").forEach(e => e.disabled = !on);
+  document.querySelectorAll("button[data-cmd], button[data-d], #bWag, #peAdd, #peSend, #peTest, #peReload, #peSave, #peReset, #auto, #save, #saveAll, #flip, #center, #rRefresh, #rSave, #rReset, #eAdd, #eSet, #eTest, input[type=range]").forEach(e => e.disabled = !on);
 }
 
 function send(text) {
@@ -296,6 +328,94 @@ function editorCmd() {
   return "combo set " + $("eSlot").value + " " + $("eZone").value + " " + $("eWaves").value + " " + steps;
 }
 
+
+// ------------------------------------------------------------ pose editor
+const POSES = ["stand", "sit", "lay", "dog", "lazy"];
+const LEGN = ["FL", "FR", "BL", "BR"];
+const MAX_PSTEPS = 4;
+let peLoaded = [null, null, null, null, null];   // from robot
+let ppartial = {};
+let peEdit = [];                                 // [{legs:[{move,ang}x4], pause}]
+let peSel = 0, peDirty = false;
+
+function parseProg(text) {
+  if (text === "-" || !text) return [];
+  return text.split(";").map(st => {
+    const a = st.split(",");
+    return { legs: a.slice(0, 4).map(v => v === "_" ? { move: false, ang: 0 } : { move: true, ang: parseInt(v, 10) || 0 }), pause: parseInt(a[4], 10) || 0 };
+  });
+}
+function cloneSteps(st) { return st.map(s => ({ legs: s.legs.map(l => ({ move: l.move, ang: l.ang })), pause: s.pause })); }
+
+function peLoadSel(force) {
+  peSel = POSES.indexOf($("pePose").value);
+  if (peDirty && !force) { renderPoseEd(); return; }
+  const src = peLoaded[peSel];
+  peEdit = src ? cloneSteps(src) : [];
+  peDirty = false;
+  renderPoseEd();
+}
+
+function renderPoseEd() {
+  const box = $("peSteps");
+  box.innerHTML = "";
+  if (!peLoaded[peSel] && !peEdit.length) { box.innerHTML = '<div class="tiny">Connect to load poses.</div>'; }
+  peEdit.forEach((st, k) => {
+    const d = document.createElement("div");
+    d.className = "pstep";
+    const hd = document.createElement("div");
+    hd.className = "hd";
+    hd.innerHTML = '<b>Step ' + (k + 1) + '</b>';
+    const act = document.createElement("div");
+    act.className = "act";
+    const mk = (txt, fn, dis) => { const b = document.createElement("button"); b.textContent = txt; b.disabled = !connected || dis; b.onclick = fn; return b; };
+    act.appendChild(mk("↑", () => { [peEdit[k - 1], peEdit[k]] = [peEdit[k], peEdit[k - 1]]; peDirty = true; renderPoseEd(); }, k === 0));
+    act.appendChild(mk("↓", () => { [peEdit[k + 1], peEdit[k]] = [peEdit[k], peEdit[k + 1]]; peDirty = true; renderPoseEd(); }, k === peEdit.length - 1));
+    act.appendChild(mk("Preview", () => send("legs " + st.legs.map(l => l.move ? l.ang : "_").join(" ")), false));
+    act.appendChild(mk("✕", () => { peEdit.splice(k, 1); peDirty = true; renderPoseEd(); }, false));
+    hd.appendChild(act);
+    d.appendChild(hd);
+    st.legs.forEach((l, i) => {
+      const r = document.createElement("div");
+      r.className = "leg" + (l.move ? "" : " off");
+      const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = LEGN[i];
+      const sl = document.createElement("input"); sl.type = "range"; sl.min = -80; sl.max = 80; sl.step = 1; sl.value = l.ang; sl.disabled = !connected || !l.move;
+      const val = document.createElement("span"); val.className = "val"; val.textContent = l.move ? ((l.ang > 0 ? "+" : "") + l.ang + "°") : "keep";
+      const lb = document.createElement("label"); lb.className = "mv";
+      const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = l.move; cb.disabled = !connected;
+      lb.appendChild(cb); lb.appendChild(document.createTextNode("move"));
+      sl.oninput = () => { l.ang = +sl.value; val.textContent = (l.ang > 0 ? "+" : "") + l.ang + "°"; peDirty = true; };
+      cb.onchange = () => { l.move = cb.checked; peDirty = true; renderPoseEd(); };
+      r.append(nm, sl, val, lb);
+      d.appendChild(r);
+    });
+    const pz = document.createElement("div"); pz.className = "pause";
+    const pi = document.createElement("input"); pi.type = "number"; pi.inputMode = "numeric"; pi.min = 0; pi.max = 20000; pi.step = 100; pi.value = st.pause; pi.disabled = !connected;
+    pi.onchange = () => { st.pause = Math.max(0, Math.min(20000, parseInt(pi.value, 10) || 0)); pi.value = st.pause; peDirty = true; };
+    pz.appendChild(document.createTextNode("Pause after (ms)")); pz.appendChild(pi);
+    d.appendChild(pz);
+    box.appendChild(d);
+  });
+  if (peLoaded[peSel] || peEdit.length) {
+    if (!peEdit.length) { const e = document.createElement("div"); e.className = "tiny"; e.textContent = "No steps: this pose does nothing."; box.appendChild(e); }
+    if (peDirty) { const e = document.createElement("div"); e.className = "tiny"; e.style.color = "var(--warn)"; e.textContent = "Unsent changes."; box.appendChild(e); }
+  }
+  $("peAdd").disabled = !connected || peEdit.length >= MAX_PSTEPS;
+}
+
+// send the edited program: write each step, then delete any leftover old steps
+function peSendProg() {
+  const name = POSES[peSel];
+  const oldN = peLoaded[peSel] ? peLoaded[peSel].length : MAX_PSTEPS;
+  peEdit.forEach((st, k) => {
+    send("pose set " + name + " " + (k + 1) + " " + st.legs.map(l => l.move ? l.ang : "_").join(" ") + " " + st.pause);
+  });
+  for (let k = oldN; k > peEdit.length; k--) send("pose del " + name + " " + k);
+  peLoaded[peSel] = cloneSteps(peEdit);
+  peDirty = false;
+  renderPoseEd();
+}
+
 // ------------------------------------------------------------ notifications
 let lastTrims = null;
 function onNotify(ev) {
@@ -328,10 +448,24 @@ function onNotify(ev) {
       if (!partial[n]) partial[n] = { total, parts: new Array(total) };
       partial[n].parts[k] = chunk;
     }
+  } else if (p[0] === "P") {
+    if (p[1] === "E") {
+      for (const k in ppartial) {
+        const o = ppartial[k];
+        if (o.parts.filter(x => x !== undefined).length === o.total) peLoaded[+k] = parseProg(o.parts.join(""));
+      }
+      ppartial = {};
+      peLoadSel(true);
+    } else {
+      const n = +p[1], kt = p[2].split("/"), k = +kt[0], total = +kt[1];
+      const chunk = p.slice(3).join(",");
+      if (!ppartial[n]) ppartial[n] = { total, parts: new Array(total) };
+      ppartial[n].parts[k] = chunk;
+    }
   } else if (p[0] === "D") {
-    $("vIn").textContent = p[1] + "°"; $("vOut").textContent = p[2] + "°"; $("vWag").textContent = p[3] + "°";
-    $("flip").textContent = p[4] === "1" ? "Flipped (tap to undo)" : "Flip direction";
-    angles = { in: +p[1], out: +p[2], wagamp: +p[3] };
+    $("vWag").textContent = p[1] + "°";
+    $("flip").textContent = p[2] === "1" ? "Flipped (tap to undo)" : "Flip direction";
+    angles = { wagamp: +p[1] };
   } else if (p[0] === "C") {
     savedCenter = p.slice(1, 5).map(Number);
     setSliders(lastTrims || savedCenter);
@@ -342,7 +476,7 @@ function onNotify(ev) {
     setStatus(p.slice(1).join(","), "ok");
   }
 }
-let angles = { in: 60, out: 60, wagamp: 12 };
+let angles = { wagamp: 12 };
 
 async function connect() {
   if (!navigator.bluetooth) { $("warn").classList.add("show"); setStatus("Web Bluetooth unavailable", "err"); return; }
@@ -362,10 +496,11 @@ async function connect() {
     await notifyChar.startNotifications();
     connected = true;
     $("connect").textContent = "Disconnect"; $("connect").classList.add("on");
-    enable(true); renderRules(); renderEditor();
+    enable(true); renderRules(); renderEditor(); renderPoseEd();
     setStatus("Connected to " + (device.name || "COBOT"), "ok");
     send("get");
     send("combo list");
+    send("pose list");
   } catch (e) {
     if (e && e.name === "NotFoundError") setStatus("No COBOT chosen / found. Is it powered and not connected to another phone?", "err");
     else if (e && e.name === "SecurityError") setStatus("Needs HTTPS or localhost (not a file:// page).", "err");
@@ -375,7 +510,7 @@ async function connect() {
 
 function onDisconnected() {
   connected = false; cmdChar = null; notifyChar = null;
-  enable(false); renderRules(); renderEditor();
+  enable(false); renderRules(); renderEditor(); renderPoseEd();
   $("connect").textContent = "Connect"; $("connect").classList.remove("on");
   $("state").textContent = "--"; $("state").className = "pill"; $("dist").textContent = "--"; $("barfill").style.width = "0";
   $("bWag").classList.remove("on");
@@ -391,12 +526,19 @@ $("save").onclick = () => { send("save"); };
 $("saveAll").onclick = () => { send("save"); };
 $("flip").onclick = () => send("flip");
 document.querySelectorAll("button[data-d]").forEach(b => b.onclick = () => {
-  const k = b.dataset.d, lim = k === "wagamp" ? [2, 30] : [5, 75];
+  const k = b.dataset.d, lim = [2, 30];
   const v = Math.max(lim[0], Math.min(lim[1], angles[k] + (+b.dataset.s)));
   angles[k] = v;
-  $(k === "in" ? "vIn" : k === "out" ? "vOut" : "vWag").textContent = v + "°";
+  $("vWag").textContent = v + "°";
   send(k + " " + v);
 });
+$("pePose").onchange = () => { if (peDirty && !confirm("Discard unsent changes to this pose?")) { $("pePose").value = POSES[peSel]; return; } peDirty = false; peLoadSel(true); };
+$("peAdd").onclick = () => { if (peEdit.length < MAX_PSTEPS) { peEdit.push({ legs: [0, 1, 2, 3].map(() => ({ move: true, ang: 0 })), pause: 0 }); peDirty = true; renderPoseEd(); } };
+$("peSend").onclick = () => peSendProg();
+$("peTest").onclick = () => { peSendProg(); send("pose run " + POSES[peSel]); };
+$("peReload").onclick = () => { peDirty = false; ppartial = {}; send("pose list"); };
+$("peSave").onclick = () => { if (peDirty) peSendProg(); send("pose save"); };
+$("peReset").onclick = () => { if (confirm("Reset all poses to the defaults?")) { peDirty = false; send("pose reset"); send("pose list"); } };
 $("rRefresh").onclick = () => { partial = {}; send("combo list"); };
 $("rSave").onclick = () => send("combo save");
 $("rReset").onclick = () => { if (confirm("Reset all combos to the defaults?")) { send("combo reset"); send("combo list"); } };
@@ -410,7 +552,7 @@ document.querySelectorAll("input[type=range]").forEach(s => s.oninput = () => {
   sliderTimer[i] = setTimeout(() => send("trim " + i + " " + s.value), 60);
 });
 
-fillSlots(); renderRules(); renderEditor();
+fillSlots(); renderRules(); renderEditor(); renderPoseEd();
 if (!navigator.bluetooth) { $("warn").classList.add("show"); setStatus("Web Bluetooth unavailable in this browser", "err"); }
 enable(false);
 </script>
