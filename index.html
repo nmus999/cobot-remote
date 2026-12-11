@@ -50,6 +50,7 @@
   .trim b { font-variant-numeric:tabular-nums; }
   input[type=range] { width:100%; height:36px; accent-color:var(--accent); }
   .btns { display:flex; gap:10px; flex-wrap:wrap; } .btns button { flex:1; }
+  .seg button.on { background:var(--accent); color:#06231e; border-color:var(--accent); font-weight:700; }
   #save { background:#1f6f63; } .green { background:#1f6f63; } .red { background:#7a2a36; }
   #warn { display:none; background:#3a1c24; border-color:var(--danger); }
   #warn.show { display:block; }
@@ -119,9 +120,28 @@
 <div class="big" id="customBtns" style="margin-top:10px;display:none"></div>
 
 <div class="card" style="margin-top:12px">
-  <div class="row">
-    <div><b>Auto</b><div class="tiny">Hand gestures (waves / hold) run your combos. Any button here cancels a running combo.</div></div>
-    <label class="switch"><input type="checkbox" id="auto" disabled><span></span></label>
+  <b>Mode</b>
+  <div class="btns seg" style="margin-top:8px">
+    <button id="mManual" data-mode="manual" disabled>Manual</button>
+    <button id="mAuto" data-mode="auto" disabled>Gestures</button>
+    <button id="mPet" data-mode="pet" disabled>Pet 🐶</button>
+  </div>
+  <div class="tiny" id="modeHelp">Manual: only your buttons move it. Gestures: hand waves / holds run your combos. Pet: it has moods and reacts to what is around it.</div>
+  <div id="petBox" style="display:none;margin-top:12px">
+    <div class="row" style="justify-content:flex-start;gap:14px">
+      <div id="moodEmoji" style="font-size:3rem;line-height:1">🐶</div>
+      <div style="flex:1"><div style="font-size:1.2rem;font-weight:700" id="moodName">--</div>
+        <div class="bar" style="margin-top:6px"><i id="energyFill" style="background:var(--warn)"></i></div>
+        <div class="tiny" id="moodEn">energy --</div></div>
+    </div>
+    <div class="tiny">Any pose or wag button pauses Pet mode for 10 s, then it carries on being a dog.</div>
+    <details style="margin-top:10px"><summary class="tiny" style="cursor:pointer">Pet settings</summary>
+      <div class="trim"><label>Activity <b id="vAct">--</b></label><input type="range" id="pAct" min="1" max="100" disabled></div>
+      <div class="trim"><label>Nap after <b id="vNap">--</b></label><input type="range" id="pNap" min="10" max="900" step="10" disabled></div>
+      <div class="trim"><label>Sensitivity <b id="vSens">--</b></label><input type="range" id="pSens" min="1" max="100" disabled></div>
+      <div class="tiny">Activity = how fidgety and bouncy. Nap = how long with nobody around before it falls asleep. Sensitivity = how easily it notices you and gets startled by a fast approach.</div>
+      <div class="btns" style="margin-top:8px"><button id="petSave" class="green" disabled>Save pet settings</button></div>
+    </details>
   </div>
 </div>
 
@@ -221,7 +241,7 @@ const enc = new TextEncoder(), dec = new TextDecoder();
 
 function setStatus(t, cls) { const s = $("status"); s.textContent = t; s.className = cls || ""; }
 function enable(on) {
-  document.querySelectorAll("button[data-cmd], button[data-d], #bWag, #peAdd, #peSend, #peTest, #peReload, #peSave, #peReset, #peNew, #peDup, #peRename, #peDelete, #peLoop, #customBtns button, #auto, #save, #saveAll, #flip, #center, #rRefresh, #rSave, #rReset, #eAdd, #eSet, #eTest, input[type=range]").forEach(e => e.disabled = !on);
+  document.querySelectorAll("button[data-cmd], button[data-d], #bWag, #peAdd, #peSend, #peTest, #peReload, #peSave, #peReset, #peNew, #peDup, #peRename, #peDelete, #peLoop, #customBtns button, button[data-mode], #petSave, #pAct, #pNap, #pSens, #save, #saveAll, #flip, #center, #rRefresh, #rSave, #rReset, #eAdd, #eSet, #eTest, input[type=range]").forEach(e => e.disabled = !on);
 }
 
 function send(text) {
@@ -441,7 +461,7 @@ function askName(msg, def) {
   if (n === null) return null;
   n = n.trim().toLowerCase();
   if (!/^[a-z][a-z0-9]{0,9}$/.test(n)) { setStatus("Name: 1-10 letters/digits, start with a letter", "err"); return null; }
-  if (POSES.includes(n) || ["wag","legs","pose","combo","auto","get","save","reset","jump","cal"].includes(n)) { setStatus("That name is taken or reserved", "err"); return null; }
+  if (POSES.includes(n) || ["wag","legs","pose","combo","auto","get","save","reset","jump","cal","mode","pet","mood"].includes(n)) { setStatus("That name is taken or reserved", "err"); return null; }
   return n;
 }
 
@@ -460,6 +480,17 @@ function peSendProg() {
 
 // ------------------------------------------------------------ notifications
 let lastTrims = null;
+const MOODS = { idle:["🐶","Content"], bored:["🥱","Bored"], sleepy:["😪","Sleepy"], nap:["😴","Napping"], curious:["🤔","Curious"],
+  happy:["🤩","Happy / excited"], scared:["😱","Startled!"], shy:["🥺","Shy"], content:["😌","Content (petted)"] };
+const fmtNap = s => s >= 60 ? (s / 60).toFixed(s % 60 ? 1 : 0) + " min" : s + " s";
+let curMode = "";
+function setModeUi(c) {
+  const m = c === "A" ? "auto" : c === "P" ? "pet" : "manual";
+  if (m === curMode) return;
+  curMode = m;
+  $("mManual").classList.toggle("on", m === "manual"); $("mAuto").classList.toggle("on", m === "auto"); $("mPet").classList.toggle("on", m === "pet");
+  $("petBox").style.display = m === "pet" ? "block" : "none";
+}
 function onNotify(ev) {
   const msg = dec.decode(ev.target.value);
   const p = msg.split(",");
@@ -470,11 +501,24 @@ function onNotify(ev) {
     const pill = $("state"); pill.textContent = st; pill.className = "pill " + st;
     $("dist").textContent = d >= 400 ? "--" : d;
     $("barfill").style.width = Math.max(0, Math.min(100, 100 - d * 100 / 80)) + "%";
-    if (document.activeElement !== $("auto")) $("auto").checked = p[3] === "A";
+    setModeUi(p[3]);
     wagOn = p[4] === "1"; $("bWag").classList.toggle("on", wagOn);
     const c = parseInt(p[5], 10) || 0;
     if (c !== comboRunning) { comboRunning = c; renderRules(); }
     $("comboRun").textContent = c ? "rule " + c : "idle";
+  } else if (p[0] === "Y") {
+    const m = p[1];
+    if (m !== "off") {
+      const e = MOODS[m] || ["🐶", m];
+      $("moodEmoji").textContent = e[0]; $("moodName").textContent = e[1];
+      const en = parseInt(p[2], 10) || 0;
+      $("energyFill").style.width = en + "%"; $("moodEn").textContent = "energy " + en + "%";
+    }
+  } else if (p[0] === "E") {
+    const a = +p[1], n = +p[2], s = +p[3];
+    if (document.activeElement !== $("pAct")) { $("pAct").value = a; $("vAct").textContent = a; }
+    if (document.activeElement !== $("pNap")) { $("pNap").value = Math.min(900, n); $("vNap").textContent = fmtNap(n); }
+    if (document.activeElement !== $("pSens")) { $("pSens").value = s; $("vSens").textContent = s; }
   } else if (p[0] === "G") {
     $("gest").textContent = p[1] + " · " + (p[2] === "hold" ? "hold" : p[2] + (p[2] === "1" ? " wave" : " waves"));
   } else if (p[0] === "R") {
@@ -573,7 +617,13 @@ function onDisconnected() {
 $("connect").onclick = () => { if (connected) device.gatt.disconnect(); else connect(); };
 document.querySelectorAll("button[data-cmd]").forEach(b => b.onclick = () => send(b.dataset.cmd));
 $("bWag").onclick = () => send(wagOn ? "wag off" : "wag on");
-$("auto").onchange = e => send("auto " + (e.target.checked ? 1 : 0));
+document.querySelectorAll("button[data-mode]").forEach(b => b.onclick = () => send("mode " + b.dataset.mode));
+let petTimer = null;
+function petCfgSend(k, v) { send("pet cfg " + k + " " + v); }
+$("pAct").oninput = e => { $("vAct").textContent = e.target.value; clearTimeout(petTimer); petTimer = setTimeout(() => petCfgSend("act", e.target.value), 250); };
+$("pNap").oninput = e => { $("vNap").textContent = fmtNap(+e.target.value); clearTimeout(petTimer); petTimer = setTimeout(() => petCfgSend("nap", e.target.value), 250); };
+$("pSens").oninput = e => { $("vSens").textContent = e.target.value; clearTimeout(petTimer); petTimer = setTimeout(() => petCfgSend("sens", e.target.value), 250); };
+$("petSave").onclick = () => send("pet cfg save");
 $("center").onclick = () => send("center");
 $("save").onclick = () => { send("save"); };
 $("saveAll").onclick = () => { send("save"); };
