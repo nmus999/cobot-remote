@@ -83,6 +83,17 @@
   .pause { display:flex; align-items:center; gap:8px; margin-top:6px; font-size:.85rem; color:var(--muted); }
   .pause input { width:90px; }
   select#pePose { width:100%; }
+  .leg { grid-template-columns:auto 1fr auto !important; }
+  .leg .nmc { display:flex; flex-direction:column; align-items:flex-start; gap:2px; min-width:40px; }
+  .numbox { display:inline-flex; align-items:center; gap:4px; flex:none; }
+  .numbox input[type=number] { width:62px; padding:9px 4px; text-align:center; font-size:1rem; font-variant-numeric:tabular-nums; -moz-appearance:textfield; }
+  .numbox button { padding:9px 0; width:34px; font-size:1rem; }
+  .trimrow { display:grid; grid-template-columns:1fr auto; gap:8px; align-items:center; }
+  #link { font-size:.8rem; color:var(--muted); margin:0 0 6px; display:flex; align-items:center; gap:6px; }
+  #link i { width:10px; height:10px; border-radius:50%; background:#6b7690; display:inline-block; }
+  #link.ok i { background:var(--accent); } #link.try i { background:var(--warn); animation:blink 1s infinite; } #link.bad i { background:var(--danger); }
+  @keyframes blink { 50% { opacity:.25; } }
+  #connect.try { background:#8a6d1a; border-color:#8a6d1a; }
 </style>
 </head>
 <body>
@@ -91,6 +102,7 @@
   <button id="connect">Connect</button>
 </div>
 <p id="status">Not connected</p>
+<div id="link"><i></i><span id="linkTxt">Not connected</span></div>
 
 <div class="card" id="warn">
   <b>Web Bluetooth isn't available in this browser.</b>
@@ -176,6 +188,13 @@
 </div>
 
 <div class="card">
+  <h2>Live legs</h2>
+  <div class="tiny" style="margin:0 0 8px">Drag, or type an angle and press Enter / Done. <b>+</b> = out, <b>−</b> = in, 0 = your trimmed zero. Range −80…80. Moves are eased and speed-limited like everything else.</div>
+  <div id="liveLegs"></div>
+  <div class="btns" style="margin-top:10px"><button id="legZero" disabled>0 – all legs to 0</button></div>
+</div>
+
+<div class="card">
   <h2>Pose editor</h2>
   <div class="tiny" style="margin:0 0 8px">Each pose is a sequence of up to 8 steps, and can repeat (loop). Use "+ New pose" to add your own pose or movement. Angles: <b>+</b> = out (away from the body: front legs forward, back legs back), <b>−</b> = in (under the body), 0 = your trimmed zero. Untick "move" to leave that leg where it is. Pause = wait after the move finishes.</div>
   <label class="tiny" style="display:block;margin:0 0 2px">Pose</label>
@@ -198,7 +217,10 @@
   </div>
   <div class="btns" style="margin-top:8px">
     <button id="peSave" class="green" disabled>Save poses</button>
-    <button id="peReset" class="red" disabled>Reset to defaults</button>
+    <button id="peReset" class="red" disabled>Reset all built-ins</button>
+  </div>
+  <div class="btns" style="margin-top:8px">
+    <button id="peResetOne" class="red" disabled>Reset this pose to default</button>
   </div>
   <div class="tiny">Edits stay on the phone until you tap "Send pose to robot". "Preview step" moves the legs to that step right away (legs that aren't moved keep their current angle). "Save poses" keeps everything after power-off. Combos use poses by name, so edited poses apply to combos automatically.</div>
 </div>
@@ -237,7 +259,6 @@ const $ = id => document.getElementById(id);
 let device = null, cmdChar = null, notifyChar = null, connected = false;
 let savedCenter = null;          // from "C," packets
 let sliderTimer = [null,null,null,null];
-let busy = Promise.resolve();    // serialize GATT writes
 let wagOn = false, comboRunning = 0;
 let rules = new Array(MAX_RULES).fill(null);   // {zone, waves, steps:[{act,ms}]}
 let partial = {};                              // rule number -> chunk array
@@ -246,23 +267,64 @@ const enc = new TextEncoder(), dec = new TextDecoder();
 
 function setStatus(t, cls) { const s = $("status"); s.textContent = t; s.className = cls || ""; }
 function enable(on) {
-  document.querySelectorAll("button[data-cmd], button[data-d], #bWag, #peAdd, #peSend, #peTest, #peReload, #peSave, #peReset, #peNew, #peDup, #peRename, #peDelete, #peLoop, #customBtns button, button[data-mode], #petSave, #pStyle, #pAct, #pNap, #pSens, #save, #saveAll, #flip, #center, #rRefresh, #rSave, #rReset, #eAdd, #eSet, #eTest, input[type=range]").forEach(e => e.disabled = !on);
+  document.querySelectorAll("button[data-cmd], button[data-d], #bWag, #peAdd, #peSend, #peTest, #peReload, #peSave, #peReset, #peResetOne, #legZero, #liveLegs input, #liveLegs button, .trimrow input, .trimrow button, #peNew, #peDup, #peRename, #peDelete, #peLoop, #customBtns button, button[data-mode], #petSave, #pStyle, #pAct, #pNap, #pSens, #save, #saveAll, #flip, #center, #rRefresh, #rSave, #rReset, #eAdd, #eSet, #eTest, input[type=range]").forEach(e => e.disabled = !on);
 }
 
+// ------------------------------------------------------------ connection manager + serialized write queue
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let userDisc = false, connecting = false, retryTimer = null, attempt = 0, lastRx = 0, everConnected = false;
+const q = [];                                  // pending commands {t, k}; kept across reconnects
+let gen = 0, pumpRun = -1;                     // gen changes on every disconnect so a stuck old pump can never overlap a new one
+function coalesceKey(t) {                      // only "latest value wins" commands are merged; everything else is sent in order
+  const a = t.split(" ");
+  if (["legs", "speed", "wagamp"].includes(a[0])) return a[0];
+  if (a[0] === "trim" || a[0] === "t") return a[0] + " " + a[1];
+  if (a[0] === "pet" && a[1] === "cfg" && a[2] !== "save") return "pet cfg " + a[2];
+  return null;
+}
+function linkUi(state, txt) {
+  const l = $("link"); l.className = state; $("linkTxt").textContent = txt + (q.length && state !== "ok" ? " · " + q.length + " command" + (q.length > 1 ? "s" : "") + " queued" : "");
+  const b = $("connect");
+  b.classList.toggle("on", state === "ok"); b.classList.toggle("try", state === "try");
+  b.textContent = state === "ok" ? "Disconnect" : state === "try" ? "Stop retrying" : "Connect";
+}
 function send(text) {
-  busy = busy.then(async () => {
-    if (!cmdChar) return;
-    const data = enc.encode(text);
+  const k = coalesceKey(text);
+  if (k) { const i = q.findIndex(x => x.k === k); if (i >= 0) { q[i].t = text; pump(); return; } }
+  if (q.length >= 80) q.shift();
+  q.push({ t: text, k });
+  if (!connected && !userDisc && device) linkUi("try", "Reconnecting…");
+  pump();
+}
+async function writeOne(text) {                // true = done (or hopeless, drop); false = link problem, keep it and wait
+  const data = enc.encode(text);
+  for (let tries = 0; tries < 6; tries++) {
+    if (!connected || !cmdChar || !device || !device.gatt.connected) return false;
     try {
-      // short commands go without response; long ones (combo set ...) use a with-response (long) write
       if (data.length <= 20 && cmdChar.writeValueWithoutResponse) await cmdChar.writeValueWithoutResponse(data);
       else await cmdChar.writeValue(data);
+      return true;
     } catch (e) {
-      try { await cmdChar.writeValue(data); } catch (e2) { setStatus("Send failed: " + e2.message, "err"); }
+      const m = (e && e.message) || "";
+      if (/already in progress|busy/i.test(m)) { await sleep(60 + tries * 40); continue; }   // another GATT op is running: wait, don't fail
+      if ((e && e.name === "NetworkError") || /disconnect|not connected/i.test(m) || !device.gatt.connected) { linkLost("write failed"); return false; }
+      try { await cmdChar.writeValue(data); return true; } catch (e2) { if (!device.gatt.connected) { linkLost("write failed"); return false; } setStatus("Send failed: " + e2.message, "err"); return true; }
     }
-    await new Promise(r => setTimeout(r, 25));
-  });
-  return busy;
+  }
+  return true;
+}
+async function pump() {
+  if (pumpRun === gen) return;
+  const my = gen; pumpRun = my;
+  try {
+    while (q.length && connected && cmdChar && my === gen) {
+      const item = q[0];
+      const ok = await writeOne(item.t);
+      if (ok) { const i = q.indexOf(item); if (i >= 0) q.splice(i, 1); }
+      if (!ok || my !== gen) break;
+      await sleep(25);
+    }
+  } finally { if (pumpRun === my) pumpRun = -1; }
 }
 
 function setSliders(trims) {
@@ -272,8 +334,54 @@ function setSliders(trims) {
     s.min = savedCenter[i] - RANGE; s.max = savedCenter[i] + RANGE; s.step = 1;
     if (document.activeElement !== s) s.value = trims ? trims[i] : savedCenter[i];
     $("v" + i).textContent = s.value + "° (" + (s.value - savedCenter[i] >= 0 ? "+" : "") + (s.value - savedCenter[i]) + ")";
+    if (trimNums[i]) { trimNums[i].inp.min = s.min; trimNums[i].inp.max = s.max; trimNums[i].refresh(); }
   }
 }
+const trimNums = [null, null, null, null];
+
+// numeric box + sign toggle that stays in sync with a slider. set(v, commit): commit = true on Enter/change/± (send it)
+function makeNum(min, max, get, set) {
+  const w = document.createElement("span"); w.className = "numbox";
+  const pm = document.createElement("button"); pm.type = "button"; pm.textContent = "±"; pm.title = "Flip sign (the iPhone number pad has no minus on some keyboards)";
+  const inp = document.createElement("input"); inp.type = "number"; inp.min = min; inp.max = max; inp.step = 1;
+  inp.setAttribute("enterkeyhint", "done"); inp.autocomplete = "off";            // no inputmode: iOS then offers the keyboard that has the minus key
+  const clamp = v => Math.max(+inp.min, Math.min(+inp.max, Math.round(v)));
+  inp.addEventListener("input", () => { const v = parseFloat(inp.value); if (!isNaN(v)) set(clamp(v), false); });
+  const done = () => { let v = parseFloat(inp.value); if (isNaN(v)) v = get(); v = clamp(v); inp.value = v; set(v, true); };
+  inp.addEventListener("change", done);
+  inp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); done(); inp.blur(); } });
+  inp.addEventListener("focus", () => { try { inp.select(); } catch (e) {} });
+  pm.onclick = () => { let v = parseFloat(inp.value); if (isNaN(v)) v = get(); v = clamp(-v); inp.value = v; set(v, true); };
+  w.append(pm, inp);
+  inp.value = get();
+  return { el: w, inp, pm, refresh: () => { if (document.activeElement !== inp) inp.value = get(); } };
+}
+
+// ------------------------------------------------------------ live legs jog
+const live = [0, 0, 0, 0], liveUi = [];
+let liveTimer = null;
+function sendLive() { send("legs " + live.join(" ")); }
+function buildLive() {
+  const box = $("liveLegs"); box.innerHTML = "";
+  ["Front left", "Front right", "Back left", "Back right"].forEach((name, i) => {
+    const r = document.createElement("div"); r.className = "leg";
+    const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = LEGN[i]; nm.title = name;
+    const sl = document.createElement("input"); sl.type = "range"; sl.min = -80; sl.max = 80; sl.step = 1; sl.value = live[i]; sl.disabled = !connected;
+    const nb = makeNum(-80, 80, () => live[i], (v, commit) => { live[i] = v; sl.value = v; clearTimeout(liveTimer); if (commit) sendLive(); });
+    sl.oninput = () => { live[i] = +sl.value; nb.inp.value = live[i]; clearTimeout(liveTimer); liveTimer = setTimeout(sendLive, 70); };
+    nb.inp.disabled = nb.pm.disabled = !connected;
+    r.append(nm, sl, nb.el);
+    box.appendChild(r);
+    liveUi[i] = { sl, nb };
+  });
+}
+function setLive(vals, fromRobot) {
+  for (let i = 0; i < 4; i++) {
+    live[i] = vals[i];
+    if (liveUi[i]) { if (document.activeElement !== liveUi[i].sl) liveUi[i].sl.value = vals[i]; liveUi[i].nb.refresh(); }
+  }
+}
+$("legZero").onclick = () => { clearTimeout(liveTimer); setLive([0, 0, 0, 0]); send("legs 0 0 0 0"); };
 
 // ------------------------------------------------------------ combos UI
 function stepsText(steps) { return steps.map(s => s.act + (s.ms !== undefined ? ":" + s.ms : "")).join(" → "); }
@@ -409,6 +517,7 @@ function renderPoseEd() {
     const mk = (txt, fn, dis) => { const b = document.createElement("button"); b.textContent = txt; b.disabled = !connected || dis; b.onclick = fn; return b; };
     act.appendChild(mk("↑", () => { [peEdit[k - 1], peEdit[k]] = [peEdit[k], peEdit[k - 1]]; peDirty = true; renderPoseEd(); }, k === 0));
     act.appendChild(mk("↓", () => { [peEdit[k + 1], peEdit[k]] = [peEdit[k], peEdit[k + 1]]; peDirty = true; renderPoseEd(); }, k === peEdit.length - 1));
+    act.appendChild(mk("0", () => { st.legs.forEach(l => { l.ang = 0; l.move = true; }); peDirty = true; renderPoseEd(); }, false));
     act.appendChild(mk("Preview", () => send("legs " + st.legs.map(l => l.move ? l.ang : "_").join(" ")), false));
     act.appendChild(mk("✕", () => { peEdit.splice(k, 1); peDirty = true; renderPoseEd(); }, false));
     hd.appendChild(act);
@@ -416,15 +525,18 @@ function renderPoseEd() {
     st.legs.forEach((l, i) => {
       const r = document.createElement("div");
       r.className = "leg" + (l.move ? "" : " off");
+      const nmc = document.createElement("span"); nmc.className = "nmc";
       const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = LEGN[i];
-      const sl = document.createElement("input"); sl.type = "range"; sl.min = -80; sl.max = 80; sl.step = 1; sl.value = l.ang; sl.disabled = !connected || !l.move;
-      const val = document.createElement("span"); val.className = "val"; val.textContent = l.move ? ((l.ang > 0 ? "+" : "") + l.ang + "°") : "keep";
       const lb = document.createElement("label"); lb.className = "mv";
       const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = l.move; cb.disabled = !connected;
       lb.appendChild(cb); lb.appendChild(document.createTextNode("move"));
-      sl.oninput = () => { l.ang = +sl.value; val.textContent = (l.ang > 0 ? "+" : "") + l.ang + "°"; peDirty = true; };
+      nmc.append(nm, lb);
+      const sl = document.createElement("input"); sl.type = "range"; sl.min = -80; sl.max = 80; sl.step = 1; sl.value = l.ang; sl.disabled = !connected || !l.move;
+      const nb = makeNum(-80, 80, () => l.ang, (v, commit) => { l.ang = v; sl.value = v; peDirty = true; });
+      nb.inp.disabled = nb.pm.disabled = !connected || !l.move;
+      sl.oninput = () => { l.ang = +sl.value; nb.inp.value = l.ang; peDirty = true; };
       cb.onchange = () => { l.move = cb.checked; peDirty = true; renderPoseEd(); };
-      r.append(nm, sl, val, lb);
+      r.append(nmc, sl, nb.el);
       d.appendChild(r);
     });
     const pz = document.createElement("div"); pz.className = "pause";
@@ -504,6 +616,7 @@ function setModeUi(c) {
   $("petBox").style.display = m === "pet" ? "block" : "none";
 }
 function onNotify(ev) {
+  lastRx = Date.now();
   const msg = dec.decode(ev.target.value);
   const p = msg.split(",");
   if (p[0] === "S") {
@@ -533,6 +646,8 @@ function onNotify(ev) {
     if (document.activeElement !== $("pNap")) { $("pNap").value = Math.min(900, n); $("vNap").textContent = fmtNap(n); }
     if (document.activeElement !== $("pSens")) { $("pSens").value = s; $("vSens").textContent = s; }
     if (p.length > 4) setStyleUi(+p[4]);
+  } else if (p[0] === "L") {
+    if (p.length >= 5) setLive([+p[1] || 0, +p[2] || 0, +p[3] || 0, +p[4] || 0]);
   } else if (p[0] === "G") {
     $("gest").textContent = p[1] + " · " + (p[2] === "hold" ? "hold" : p[2] + (p[2] === "1" ? " wave" : " waves"));
   } else if (p[0] === "R") {
@@ -589,46 +704,102 @@ function onNotify(ev) {
 }
 let angles = { wagamp: 12 };
 
+function withTimeout(p, ms, what) { return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(what + " timed out")), ms))]); }
+
+async function setupGatt() {                    // (re)open the GATT link on the existing device object
+  const server = await withTimeout(device.gatt.connect(), 15000, "connect");
+  const svc = await server.getPrimaryService(SERVICE_UUID);
+  cmdChar = await svc.getCharacteristic(CMD_UUID);
+  notifyChar = await svc.getCharacteristic(NOTIFY_UUID);
+  notifyChar.addEventListener("characteristicvaluechanged", onNotify);
+  await notifyChar.startNotifications();
+  connected = true; connecting = false; attempt = 0; lastRx = Date.now(); everConnected = true;
+  clearTimeout(retryTimer);
+  enable(true); buildLive(); renderRules(); renderEditor(); renderPoseEd();
+  linkUi("ok", "Connected to " + (device.name || "COBOT"));
+  setStatus("Connected to " + (device.name || "COBOT"), "ok");
+  q.unshift({ t: "get", k: null }, { t: "combo list", k: null }, { t: "pose list", k: null });   // refresh state first, then flush anything queued while offline
+  pump();
+}
+
 async function connect() {
   if (!navigator.bluetooth) { $("warn").classList.add("show"); setStatus("Web Bluetooth unavailable", "err"); return; }
+  userDisc = false;
   try {
-    setStatus("Choose COBOT in the Bluetooth prompt…");
-    device = await navigator.bluetooth.requestDevice({
-      filters: [{ services: [SERVICE_UUID] }, { namePrefix: "COBOT" }],
-      optionalServices: [SERVICE_UUID]
-    });
-    device.addEventListener("gattserverdisconnected", onDisconnected);
-    setStatus("Connecting…");
-    const server = await device.gatt.connect();
-    const svc = await server.getPrimaryService(SERVICE_UUID);
-    cmdChar = await svc.getCharacteristic(CMD_UUID);
-    notifyChar = await svc.getCharacteristic(NOTIFY_UUID);
-    notifyChar.addEventListener("characteristicvaluechanged", onNotify);
-    await notifyChar.startNotifications();
-    connected = true;
-    $("connect").textContent = "Disconnect"; $("connect").classList.add("on");
-    enable(true); renderRules(); renderEditor(); renderPoseEd();
-    setStatus("Connected to " + (device.name || "COBOT"), "ok");
-    send("get");
-    send("combo list");
-    send("pose list");
+    if (!device) {
+      setStatus("Choose COBOT in the Bluetooth prompt…");
+      device = await navigator.bluetooth.requestDevice({
+        filters: [{ services: [SERVICE_UUID] }, { namePrefix: "COBOT" }],
+        optionalServices: [SERVICE_UUID]
+      });
+      device.addEventListener("gattserverdisconnected", onDisconnected);     // added once; the same device object is reused for every reconnect
+    }
+    connecting = true; linkUi("try", "Connecting…"); setStatus("Connecting…");
+    await setupGatt();
   } catch (e) {
-    if (e && e.name === "NotFoundError") setStatus("No COBOT chosen / found. Is it powered and not connected to another phone?", "err");
-    else if (e && e.name === "SecurityError") setStatus("Needs HTTPS or localhost (not a file:// page).", "err");
-    else setStatus("Connect failed: " + (e && e.message ? e.message : e), "err");
+    connecting = false;
+    if (e && e.name === "NotFoundError") { device = null; linkUi("bad", "Not connected"); setStatus("No COBOT chosen / found. Is it powered and not connected to another phone?", "err"); }
+    else if (e && e.name === "SecurityError") { linkUi("bad", "Not connected"); setStatus("Needs HTTPS or localhost (not a file:// page).", "err"); }
+    else if (device && !userDisc) { setStatus("Connect failed (" + ((e && e.message) || e) + ") – retrying…", "err"); scheduleReconnect(); }
+    else { linkUi("bad", "Not connected"); setStatus("Connect failed: " + ((e && e.message) || e), "err"); }
   }
 }
 
-function onDisconnected() {
-  connected = false; cmdChar = null; notifyChar = null;
-  enable(false); renderRules(); renderEditor(); renderPoseEd();
-  $("connect").textContent = "Connect"; $("connect").classList.remove("on");
-  $("state").textContent = "--"; $("state").className = "pill"; $("dist").textContent = "--"; $("barfill").style.width = "0";
-  $("bWag").classList.remove("on");
-  setStatus("Disconnected. Tap Connect to reconnect.", "err");
+function scheduleReconnect(first) {
+  clearTimeout(retryTimer);
+  if (userDisc || !device) return;
+  const delay = first ? 400 : Math.min(8000, Math.round(900 * Math.pow(1.5, Math.min(attempt, 8))));
+  linkUi("try", "Reconnecting… (try " + (attempt + 1) + (delay > 1000 ? ", next in " + Math.round(delay / 1000) + " s" : "") + ")");
+  retryTimer = setTimeout(reconnect, delay);
+}
+async function reconnect() {
+  if (connected || connecting || userDisc || !device) return;
+  connecting = true; attempt++;
+  setStatus("Reconnecting (try " + attempt + ")…");
+  linkUi("try", "Reconnecting… (try " + attempt + ")");
+  try { await setupGatt(); }
+  catch (e) {
+    connecting = false;
+    try { device.gatt.disconnect(); } catch (e2) {}
+    setStatus("Reconnect failed: " + ((e && e.message) || e) + " – will retry", "err");
+    scheduleReconnect();
+  }
 }
 
-$("connect").onclick = () => { if (connected) device.gatt.disconnect(); else connect(); };
+function linkLost(why) {                        // called when a write fails or the link goes quiet; same path as the browser event
+  if (!connected && !connecting) return;
+  try { device.gatt.disconnect(); } catch (e) {}
+  onDisconnected();
+}
+
+function onDisconnected() {
+  const was = connected;
+  connected = false; connecting = false; cmdChar = null; notifyChar = null; gen++;
+  enable(false); renderRules(); renderEditor(); renderPoseEd();
+  $("state").textContent = "--"; $("state").className = "pill"; $("dist").textContent = "--"; $("barfill").style.width = "0";
+  $("bWag").classList.remove("on");
+  if (userDisc) { linkUi("bad", "Disconnected"); setStatus("Disconnected. Tap Connect to reconnect.", "err"); return; }
+  if (was || everConnected) { setStatus("Link lost – reconnecting automatically…", "err"); scheduleReconnect(true); }
+}
+
+// stale-link watchdog + keepalive (S packets arrive ~4x/s; silence for >4 s means the link is dead even if the browser hasn't noticed)
+setInterval(() => {
+  if (!connected) return;
+  if (Date.now() - lastRx > 4500) { setStatus("No data from COBOT – reconnecting…", "err"); linkLost("stale"); return; }
+  if (!q.length && pumpRun !== gen) { q.push({ t: "ping", k: "ping" }); pump(); }
+}, 3000);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  lastRx = Date.now();                          // timers were frozen while hidden: don't mistake that for a dead link
+  if (!connected && !connecting && !userDisc && device) { attempt = 0; scheduleReconnect(true); }
+});
+window.addEventListener("online", () => {});
+
+$("connect").onclick = () => {
+  if (connected) { userDisc = true; q.length = 0; device.gatt.disconnect(); onDisconnected(); }
+  else if (connecting || retryTimer && !userDisc && device && everConnected) { userDisc = true; connecting = false; clearTimeout(retryTimer); try { device.gatt.disconnect(); } catch (e) {} linkUi("bad", "Stopped"); setStatus("Stopped retrying. Tap Connect.", "err"); }
+  else connect();
+};
 document.querySelectorAll("button[data-cmd]").forEach(b => b.onclick = () => send(b.dataset.cmd));
 $("bWag").onclick = () => send(wagOn ? "wag off" : "wag on");
 document.querySelectorAll("button[data-mode]").forEach(b => b.onclick = () => send("mode " + b.dataset.mode));
@@ -699,14 +870,29 @@ $("rReset").onclick = () => { if (confirm("Reset all combos to the defaults?")) 
 $("eAdd").onclick = () => { if (editSteps.length < MAX_STEPS) { editSteps.push({ act: "stand", ms: 600 }); renderEditor(); } };
 $("eSet").onclick = () => { const c = editorCmd(); if (c) { send(c); send("combo list"); } };
 $("eTest").onclick = () => { const c = editorCmd(); if (c) { send(c); send("combo run " + $("eSlot").value); send("combo list"); } };
-document.querySelectorAll("input[type=range]").forEach(s => s.oninput = () => {
+document.querySelectorAll("input[type=range][data-i]").forEach(s => {       // only the 4 trim sliders (this used to catch the pet sliders too)
   const i = +s.dataset.i;
-  $("v" + i).textContent = s.value + "° (" + (s.value - savedCenter[i] >= 0 ? "+" : "") + (s.value - savedCenter[i]) + ")";
-  clearTimeout(sliderTimer[i]);
-  sliderTimer[i] = setTimeout(() => send("trim " + i + " " + s.value), 60);
+  const row = document.createElement("div"); row.className = "trimrow";
+  s.parentNode.insertBefore(row, s); row.appendChild(s);
+  const upd = () => { $("v" + i).textContent = s.value + "° (" + (s.value - savedCenter[i] >= 0 ? "+" : "") + (s.value - savedCenter[i]) + ")"; };
+  const nb = makeNum(0, 180, () => +s.value, (v, commit) => { s.value = v; upd(); clearTimeout(sliderTimer[i]); if (commit) send("trim " + i + " " + v); else sliderTimer[i] = setTimeout(() => send("trim " + i + " " + v), 400); });
+  nb.inp.disabled = nb.pm.disabled = true;
+  row.appendChild(nb.el); trimNums[i] = nb;
+  s.oninput = () => { if (!savedCenter) return; upd(); nb.inp.value = s.value; clearTimeout(sliderTimer[i]); sliderTimer[i] = setTimeout(() => send("trim " + i + " " + s.value), 60); };
 });
+$("peResetOne").onclick = () => {
+  const nm = $("pePose").value;
+  if (!BUILTIN.includes(nm)) {
+    alert("\u201c" + nm + "\u201d is a custom pose, so it has no factory default to go back to – reset only applies to the built-in poses (stand, sit, lay, dog, lazy).\n\nTo change it, edit its steps and send it, or use Delete to remove it.");
+    return;
+  }
+  if (confirm("Reset \u201c" + nm + "\u201d to its factory default? This replaces its current steps and loop count.\n\nIt stays unsaved on the robot until you tap Save poses.")) {
+    peDirty = false; send("pose reset " + nm); send("pose list");
+    setStatus("\u201c" + nm + "\u201d reset to default (tap Save poses to keep it).", "ok");
+  }
+};
 
-fillSlots(); renderRules(); renderEditor(); renderPoseEd();
+fillSlots(); buildLive(); renderRules(); renderEditor(); renderPoseEd();
 if (!navigator.bluetooth) { $("warn").classList.add("show"); setStatus("Web Bluetooth unavailable in this browser", "err"); }
 enable(false);
 </script>
