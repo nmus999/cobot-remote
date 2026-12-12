@@ -135,6 +135,11 @@
         <div class="tiny" id="moodEn">energy --</div></div>
     </div>
     <div class="tiny">Any pose or wag button pauses Pet mode for 10 s, then it carries on being a dog.</div>
+    <div class="row" style="margin-top:10px"><label for="pStyle"><b>Personality</b> <span class="tiny" id="styleDesc"></span></label>
+      <select id="pStyle" disabled>
+        <option value="balanced">Balanced</option><option value="playful">Playful</option><option value="shy">Shy</option>
+        <option value="cuddly">Cuddly</option><option value="sleepy">Sleepy</option>
+      </select></div>
     <details style="margin-top:10px"><summary class="tiny" style="cursor:pointer">Pet settings</summary>
       <div class="trim"><label>Activity <b id="vAct">--</b></label><input type="range" id="pAct" min="1" max="100" disabled></div>
       <div class="trim"><label>Nap after <b id="vNap">--</b></label><input type="range" id="pNap" min="10" max="900" step="10" disabled></div>
@@ -241,7 +246,7 @@ const enc = new TextEncoder(), dec = new TextDecoder();
 
 function setStatus(t, cls) { const s = $("status"); s.textContent = t; s.className = cls || ""; }
 function enable(on) {
-  document.querySelectorAll("button[data-cmd], button[data-d], #bWag, #peAdd, #peSend, #peTest, #peReload, #peSave, #peReset, #peNew, #peDup, #peRename, #peDelete, #peLoop, #customBtns button, button[data-mode], #petSave, #pAct, #pNap, #pSens, #save, #saveAll, #flip, #center, #rRefresh, #rSave, #rReset, #eAdd, #eSet, #eTest, input[type=range]").forEach(e => e.disabled = !on);
+  document.querySelectorAll("button[data-cmd], button[data-d], #bWag, #peAdd, #peSend, #peTest, #peReload, #peSave, #peReset, #peNew, #peDup, #peRename, #peDelete, #peLoop, #customBtns button, button[data-mode], #petSave, #pStyle, #pAct, #pNap, #pSens, #save, #saveAll, #flip, #center, #rRefresh, #rSave, #rReset, #eAdd, #eSet, #eTest, input[type=range]").forEach(e => e.disabled = !on);
 }
 
 function send(text) {
@@ -483,6 +488,13 @@ let lastTrims = null;
 const MOODS = { idle:["🐶","Content"], bored:["🥱","Bored"], sleepy:["😪","Sleepy"], nap:["😴","Napping"], curious:["🤔","Curious"],
   happy:["🤩","Happy / excited"], scared:["😱","Startled!"], shy:["🥺","Shy"], content:["😌","Content (petted)"] };
 const fmtNap = s => s >= 60 ? (s / 60).toFixed(s % 60 ? 1 : 0) + " min" : s + " s";
+const STYLE_NAMES = ["balanced", "playful", "shy", "cuddly", "sleepy"];
+const STYLE_DESC = ["even-tempered", "bounces and wags a lot", "startles easily, warms up slowly", "likes close hands, settles into lazy", "naps sooner, moves slowly"];
+function setStyleUi(i) {
+  if (!(i >= 0 && i < STYLE_NAMES.length)) return;
+  if (document.activeElement !== $("pStyle")) $("pStyle").value = STYLE_NAMES[i];
+  $("styleDesc").textContent = "– " + STYLE_DESC[i];
+}
 let curMode = "";
 function setModeUi(c) {
   const m = c === "A" ? "auto" : c === "P" ? "pet" : "manual";
@@ -507,6 +519,7 @@ function onNotify(ev) {
     if (c !== comboRunning) { comboRunning = c; renderRules(); }
     $("comboRun").textContent = c ? "rule " + c : "idle";
   } else if (p[0] === "Y") {
+    if (p.length > 3) setStyleUi(+p[3]);
     const m = p[1];
     if (m !== "off") {
       const e = MOODS[m] || ["🐶", m];
@@ -519,6 +532,7 @@ function onNotify(ev) {
     if (document.activeElement !== $("pAct")) { $("pAct").value = a; $("vAct").textContent = a; }
     if (document.activeElement !== $("pNap")) { $("pNap").value = Math.min(900, n); $("vNap").textContent = fmtNap(n); }
     if (document.activeElement !== $("pSens")) { $("pSens").value = s; $("vSens").textContent = s; }
+    if (p.length > 4) setStyleUi(+p[4]);
   } else if (p[0] === "G") {
     $("gest").textContent = p[1] + " · " + (p[2] === "hold" ? "hold" : p[2] + (p[2] === "1" ? " wave" : " waves"));
   } else if (p[0] === "R") {
@@ -624,6 +638,7 @@ $("pAct").oninput = e => { $("vAct").textContent = e.target.value; clearTimeout(
 $("pNap").oninput = e => { $("vNap").textContent = fmtNap(+e.target.value); clearTimeout(petTimer); petTimer = setTimeout(() => petCfgSend("nap", e.target.value), 250); };
 $("pSens").oninput = e => { $("vSens").textContent = e.target.value; clearTimeout(petTimer); petTimer = setTimeout(() => petCfgSend("sens", e.target.value), 250); };
 $("petSave").onclick = () => send("pet cfg save");
+$("pStyle").onchange = e => { send("pet style " + e.target.value); setStyleUi(STYLE_NAMES.indexOf(e.target.value)); };
 $("center").onclick = () => send("center");
 $("save").onclick = () => { send("save"); };
 $("saveAll").onclick = () => { send("save"); };
