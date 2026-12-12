@@ -203,7 +203,7 @@
   <div class="tiny" id="lmHelp" style="margin:0 0 8px"></div>
   <div id="liveLegs"></div>
   <div class="btns" style="margin-top:10px"><button id="legApply">Apply</button></div>
-  <div class="btns" style="margin-top:10px"><button id="legZero" disabled>0 – all legs to 0</button></div>
+  <div class="btns" style="margin-top:10px"><button id="legZero" disabled>0 – all legs to 0</button><button id="legCur" disabled>Current – load robot's position</button></div>
   <div id="appliedBox">Last applied: <b id="appliedVals">--</b> <span id="pendNote"></span></div>
 </div>
 
@@ -280,7 +280,7 @@ const enc = new TextEncoder(), dec = new TextDecoder();
 
 function setStatus(t, cls) { const s = $("status"); s.textContent = t; s.className = cls || ""; }
 function enable(on) {
-  document.querySelectorAll("button[data-cmd], button[data-d], #bWag, #peAdd, #peSend, #peTest, #peReload, #peSave, #peReset, #peResetOne, #legZero, #legApply, button[data-lm], #liveLegs input, #liveLegs button, .trimrow input, .trimrow button, #peNew, #peDup, #peRename, #peDelete, #peLoop, #customBtns button, button[data-mode], #petSave, #pStyle, #pAct, #pNap, #pSens, #save, #saveAll, #flip, #center, #rRefresh, #rSave, #rReset, #eAdd, #eSet, #eTest, input[type=range]").forEach(e => e.disabled = !on);
+  document.querySelectorAll("button[data-cmd], button[data-d], #bWag, #peAdd, #peSend, #peTest, #peReload, #peSave, #peReset, #peResetOne, #legZero, #legCur, #legApply, button[data-lm], #liveLegs input, #liveLegs button, .trimrow input, .trimrow button, #peNew, #peDup, #peRename, #peDelete, #peLoop, #customBtns button, button[data-mode], #petSave, #pStyle, #pAct, #pNap, #pSens, #save, #saveAll, #flip, #center, #rRefresh, #rSave, #rReset, #eAdd, #eSet, #eTest, input[type=range]").forEach(e => e.disabled = !on);
 }
 
 // ------------------------------------------------------------ connection manager + serialized write queue
@@ -373,7 +373,8 @@ function makeNum(min, max, get, set) {
 // ------------------------------------------------------------ legs jog: Live (send on every change) or Apply (send when Apply is tapped)
 const live = [0, 0, 0, 0], liveUi = [];
 let liveTimer = null;
-let applied = null, liveDirty = false;                                // last leg targets the page believes the robot is holding (from "L," notifies or sends); null = unknown
+let applied = null, liveDirty = false;
+let curReq = false, curTimer = null;              // a "Current" request is waiting for the robot's L reply                                // last leg targets the page believes the robot is holding (from "L," notifies or sends); null = unknown
 let legMode = "apply";
 try { const m = localStorage.getItem("cobotLegMode"); if (m === "live" || m === "apply") legMode = m; } catch (e) {}
 const fmtL = v => (v > 0 ? "+" : "") + v;
@@ -435,6 +436,17 @@ function setLive(vals) {                          // robot reported its target l
     live[i] = applied[i];
     if (liveUi[i]) { if (document.activeElement !== liveUi[i].sl) liveUi[i].sl.value = applied[i]; liveUi[i].nb.refresh(); }
   }
+  liveUiRefresh();
+}
+function requestCurrent() {
+  curReq = true; clearTimeout(curTimer); curTimer = setTimeout(() => { curReq = false; }, 4000);
+  send("legs?");
+}
+$("legCur").onclick = requestCurrent;
+function loadCurrent(vals) {                      // put the robot's actual angles into the jog card; sends nothing
+  curReq = false; clearTimeout(curTimer);
+  applied = vals.map(v => Math.round(v)); liveDirty = false;
+  for (let i = 0; i < 4; i++) { live[i] = applied[i]; if (liveUi[i]) { liveUi[i].sl.value = applied[i]; liveUi[i].nb.inp.value = applied[i]; } }
   liveUiRefresh();
 }
 $("legZero").onclick = () => {
@@ -708,7 +720,7 @@ function onNotify(ev) {
     if (document.activeElement !== $("pSens")) { $("pSens").value = s; $("vSens").textContent = s; }
     if (p.length > 4) setStyleUi(+p[4]);
   } else if (p[0] === "L") {
-    if (p.length >= 5) setLive([+p[1] || 0, +p[2] || 0, +p[3] || 0, +p[4] || 0]);
+    if (p.length >= 5) { const v = [+p[1] || 0, +p[2] || 0, +p[3] || 0, +p[4] || 0]; if (curReq) loadCurrent(v); else setLive(v); }
   } else if (p[0] === "G") {
     $("gest").textContent = p[1] + " · " + (p[2] === "hold" ? "hold" : p[2] + (p[2] === "1" ? " wave" : " waves"));
   } else if (p[0] === "R") {
@@ -779,7 +791,8 @@ async function setupGatt() {                    // (re)open the GATT link on the
   enable(true); buildLive(); renderRules(); renderEditor(); renderPoseEd();
   linkUi("ok", "Connected to " + (device.name || "COBOT"));
   setStatus("Connected to " + (device.name || "COBOT"), "ok");
-  q.unshift({ t: "get", k: null }, { t: "combo list", k: null }, { t: "pose list", k: null });   // refresh state first, then flush anything queued while offline
+  q.unshift({ t: "get", k: null }, { t: "combo list", k: null }, { t: "pose list", k: null }, { t: "legs?", k: null });   // refresh state first, then flush anything queued while offline
+  curReq = true; clearTimeout(curTimer); curTimer = setTimeout(() => { curReq = false; }, 4000);   // refresh state first, then flush anything queued while offline
   pump();
 }
 
