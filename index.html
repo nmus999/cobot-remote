@@ -83,6 +83,16 @@
   .pause { display:flex; align-items:center; gap:8px; margin-top:6px; font-size:.85rem; color:var(--muted); }
   .pause input { width:90px; }
   select#pePose { width:100%; }
+  .seg2 { display:flex; gap:0; border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .seg2 button { border:0; border-radius:0; flex:1; background:#22345a; }
+  .seg2 button.on { background:var(--accent); color:#06231e; font-weight:700; }
+  .leg.pending input[type=range] { accent-color:var(--warn); }
+  .leg.pending .numbox input[type=number] { border-color:var(--warn); color:var(--warn); font-weight:700; }
+  .leg.pending .nm::after { content:" *"; color:var(--warn); }
+  #legApply { background:var(--blue); border-color:var(--blue); font-weight:700; font-size:1.15rem; height:64px; width:100%; }
+  #legApply.pend { background:var(--warn); border-color:var(--warn); color:#2a1e00; }
+  #appliedBox { margin-top:10px; font-size:.9rem; color:var(--muted); } #appliedBox b { color:var(--text); font-variant-numeric:tabular-nums; }
+  #appliedBox .pend { color:var(--warn); }
   .leg { grid-template-columns:auto 1fr auto !important; }
   .leg .nmc { display:flex; flex-direction:column; align-items:flex-start; gap:2px; min-width:40px; }
   .numbox { display:inline-flex; align-items:center; gap:4px; flex:none; }
@@ -189,9 +199,12 @@
 
 <div class="card">
   <h2>Live legs</h2>
-  <div class="tiny" style="margin:0 0 8px">Drag, or type an angle and press Enter / Done. <b>+</b> = out, <b>−</b> = in, 0 = your trimmed zero. Range −80…80. Moves are eased and speed-limited like everything else.</div>
+  <div class="seg2" style="margin-bottom:8px"><button id="lmApply" data-lm="apply" disabled>Apply</button><button id="lmLive" data-lm="live" disabled>Live</button></div>
+  <div class="tiny" id="lmHelp" style="margin:0 0 8px"></div>
   <div id="liveLegs"></div>
+  <div class="btns" style="margin-top:10px"><button id="legApply">Apply</button></div>
   <div class="btns" style="margin-top:10px"><button id="legZero" disabled>0 – all legs to 0</button></div>
+  <div id="appliedBox">Last applied: <b id="appliedVals">--</b> <span id="pendNote"></span></div>
 </div>
 
 <div class="card">
@@ -267,7 +280,7 @@ const enc = new TextEncoder(), dec = new TextDecoder();
 
 function setStatus(t, cls) { const s = $("status"); s.textContent = t; s.className = cls || ""; }
 function enable(on) {
-  document.querySelectorAll("button[data-cmd], button[data-d], #bWag, #peAdd, #peSend, #peTest, #peReload, #peSave, #peReset, #peResetOne, #legZero, #liveLegs input, #liveLegs button, .trimrow input, .trimrow button, #peNew, #peDup, #peRename, #peDelete, #peLoop, #customBtns button, button[data-mode], #petSave, #pStyle, #pAct, #pNap, #pSens, #save, #saveAll, #flip, #center, #rRefresh, #rSave, #rReset, #eAdd, #eSet, #eTest, input[type=range]").forEach(e => e.disabled = !on);
+  document.querySelectorAll("button[data-cmd], button[data-d], #bWag, #peAdd, #peSend, #peTest, #peReload, #peSave, #peReset, #peResetOne, #legZero, #legApply, button[data-lm], #liveLegs input, #liveLegs button, .trimrow input, .trimrow button, #peNew, #peDup, #peRename, #peDelete, #peLoop, #customBtns button, button[data-mode], #petSave, #pStyle, #pAct, #pNap, #pSens, #save, #saveAll, #flip, #center, #rRefresh, #rSave, #rReset, #eAdd, #eSet, #eTest, input[type=range]").forEach(e => e.disabled = !on);
 }
 
 // ------------------------------------------------------------ connection manager + serialized write queue
@@ -357,31 +370,79 @@ function makeNum(min, max, get, set) {
   return { el: w, inp, pm, refresh: () => { if (document.activeElement !== inp) inp.value = get(); } };
 }
 
-// ------------------------------------------------------------ live legs jog
+// ------------------------------------------------------------ legs jog: Live (send on every change) or Apply (send when Apply is tapped)
 const live = [0, 0, 0, 0], liveUi = [];
 let liveTimer = null;
-function sendLive() { send("legs " + live.join(" ")); }
+let applied = null, liveDirty = false;                                // last leg targets the page believes the robot is holding (from "L," notifies or sends); null = unknown
+let legMode = "apply";
+try { const m = localStorage.getItem("cobotLegMode"); if (m === "live" || m === "apply") legMode = m; } catch (e) {}
+const fmtL = v => (v > 0 ? "+" : "") + v;
+function legPending() { return applied !== null && live.some((v, i) => v !== applied[i]); }
+function sendLive() { send("legs " + live.join(" ")); applied = live.slice(); liveDirty = false; liveUiRefresh(); }
+function liveChanged(commit) {                   // a slider/box of the jog card changed
+  clearTimeout(liveTimer); liveDirty = true;
+  if (legMode === "live") { if (commit) sendLive(); }
+  else liveUiRefresh();
+}
+function liveUiRefresh() {
+  const pend = legMode === "apply" && legPending();
+  if (!legPending()) liveDirty = false;
+  liveUi.forEach((u, i) => u.row && u.row.classList.toggle("pending", legMode === "apply" && applied !== null && live[i] !== applied[i]));
+  const ab = $("legApply");
+  ab.style.display = legMode === "apply" ? "block" : "none";
+  ab.classList.toggle("pend", pend);
+  ab.disabled = !connected;
+  ab.textContent = pend ? "Apply  (unsent changes)" : "Apply";
+  $("appliedVals").textContent = applied ? applied.map(fmtL).join("  ") + "   (FL FR BL BR)" : "unknown (waiting for the robot)";
+  $("pendNote").innerHTML = pend ? '<span class="pend">· changed, not sent yet – tap Apply</span>' : "";
+  $("lmApply").classList.toggle("on", legMode === "apply"); $("lmLive").classList.toggle("on", legMode === "live");
+  $("lmHelp").innerHTML = legMode === "apply"
+    ? "Apply: set the four legs, then tap <b>Apply</b> to send them all at once. <b>+</b> = out, <b>−</b> = in, range −80…80. The 0 button fills 0s and waits for Apply."
+    : "Live: every slider or box change is sent right away. <b>+</b> = out, <b>−</b> = in, range −80…80.";
+  $("legZero").textContent = legMode === "apply" ? "0 – fill all with 0" : "0 – all legs to 0";
+}
+function setLegMode(m) {
+  legMode = m;
+  try { localStorage.setItem("cobotLegMode", m); } catch (e) {}
+  clearTimeout(liveTimer);
+  if (m === "live" && liveDirty && legPending()) sendLive();       // switching to Live sends whatever was pending
+  liveUiRefresh();
+}
+document.querySelectorAll("button[data-lm]").forEach(b => b.onclick = () => setLegMode(b.dataset.lm));
+$("legApply").onclick = () => { clearTimeout(liveTimer); sendLive(); };
 function buildLive() {
   const box = $("liveLegs"); box.innerHTML = "";
   ["Front left", "Front right", "Back left", "Back right"].forEach((name, i) => {
     const r = document.createElement("div"); r.className = "leg";
     const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = LEGN[i]; nm.title = name;
     const sl = document.createElement("input"); sl.type = "range"; sl.min = -80; sl.max = 80; sl.step = 1; sl.value = live[i]; sl.disabled = !connected;
-    const nb = makeNum(-80, 80, () => live[i], (v, commit) => { live[i] = v; sl.value = v; clearTimeout(liveTimer); if (commit) sendLive(); });
-    sl.oninput = () => { live[i] = +sl.value; nb.inp.value = live[i]; clearTimeout(liveTimer); liveTimer = setTimeout(sendLive, 70); };
+    const nb = makeNum(-80, 80, () => live[i], (v, commit) => { live[i] = v; sl.value = v; liveChanged(commit); });
+    sl.oninput = () => {
+      live[i] = +sl.value; nb.inp.value = live[i]; liveDirty = true;
+      if (legMode === "live") { clearTimeout(liveTimer); liveTimer = setTimeout(sendLive, 70); } else liveUiRefresh();
+    };
     nb.inp.disabled = nb.pm.disabled = !connected;
     r.append(nm, sl, nb.el);
     box.appendChild(r);
-    liveUi[i] = { sl, nb };
+    liveUi[i] = { sl, nb, row: r };
   });
+  liveUiRefresh();
 }
-function setLive(vals, fromRobot) {
-  for (let i = 0; i < 4; i++) {
-    live[i] = vals[i];
-    if (liveUi[i]) { if (document.activeElement !== liveUi[i].sl) liveUi[i].sl.value = vals[i]; liveUi[i].nb.refresh(); }
+function setLive(vals) {                          // robot reported its target legs ("L,"): in Apply mode with unsent edits, keep the user's edits
+  applied = vals.map(v => Math.round(v));
+  const keepEdits = legMode === "apply" && liveDirty && legPending();
+  if (!keepEdits) for (let i = 0; i < 4; i++) {
+    live[i] = applied[i];
+    if (liveUi[i]) { if (document.activeElement !== liveUi[i].sl) liveUi[i].sl.value = applied[i]; liveUi[i].nb.refresh(); }
   }
+  liveUiRefresh();
 }
-$("legZero").onclick = () => { clearTimeout(liveTimer); setLive([0, 0, 0, 0]); send("legs 0 0 0 0"); };
+$("legZero").onclick = () => {
+  clearTimeout(liveTimer);
+  liveDirty = true;
+  for (let i = 0; i < 4; i++) { live[i] = 0; if (liveUi[i]) { liveUi[i].sl.value = 0; liveUi[i].nb.refresh(); } }
+  if (legMode === "live") sendLive(); else liveUiRefresh();     // Apply mode: fill only, wait for Apply
+};
 
 // ------------------------------------------------------------ combos UI
 function stepsText(steps) { return steps.map(s => s.act + (s.ms !== undefined ? ":" + s.ms : "")).join(" → "); }
